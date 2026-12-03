@@ -1,0 +1,52 @@
+# MathDoc – Chuẩn hoá tài liệu Toán
+
+Website tải lên tài liệu Toán (Word/PDF/ảnh), sửa lỗi font, giải mã công thức, chuẩn hoá định dạng toán học (LaTeX), cho xem trước, sửa thêm và tải xuống.
+
+## Chạy
+
+```powershell
+npm install
+copy .env.example .env    # điền ANTHROPIC_API_KEY để bật AI
+npm start                 # http://localhost:3000
+```
+
+## Deploy lên Vercel
+
+1. Import repo GitHub này trên vercel.com → **Add New… → Project** (Framework Preset: *Other*, không cần build command).
+2. Tab **Storage** của project → **Create → Blob** → kết nối với project (Vercel tự thêm biến `BLOB_READ_WRITE_TOKEN`).
+3. **Settings → Environment Variables**: thêm `ANTHROPIC_API_KEY` (tuỳ chọn `CLAUDE_MODEL`, `CLAUDE_EFFORT`, `MAX_UPLOAD_MB`).
+4. Redeploy.
+
+Ghi chú khi chạy trên Vercel:
+- Mỗi lần "Chuyển đổi"/"Sửa" chạy trong một request, tối đa 300 giây (`vercel.json`). Tài liệu được chia phần và xử lý song song; tài liệu rất dài có thể vượt giới hạn – khi đó dùng model nhanh hơn (`CLAUDE_MODEL=claude-sonnet-5-5`) hoặc tách file.
+- File > 4MB được trình duyệt tải thẳng lên Vercel Blob (Vercel giới hạn body request 4.5MB).
+- Dữ liệu tài liệu lưu dạng private trong Blob; chỉ ai có link `?job=...` mới mở được.
+
+## Quy trình xử lý
+
+1. **Trích xuất (không cần AI)** – `server/lib/docx.js`
+   - Công thức MathType (OLE `Equation.DSMT4`) → giải mã nhị phân MTEF v5 → LaTeX (`mtef.js`)
+   - Công thức Word Equation (OMML) → LaTeX (`omml.js`)
+   - Font cũ VNI / TCVN3 (cả trong công thức) → Unicode (`legacyFonts.js`); ký tự font Symbol → ký hiệu toán
+   - Tiêu đề, danh sách đánh số, bảng, hình ảnh
+2. **Chuyển đổi bằng AI (Claude)** – `server/lib/claude.js`: rà soát toàn bộ văn bản theo từng phần, sửa chữ lỗi font còn sót, đưa mọi biểu thức về LaTeX, sắp xếp lại câu hỏi/phương án. PDF và ảnh được Claude đọc trực tiếp.
+3. **Xem trước** (KaTeX), **sửa thủ công** (ô Markdown), **sửa bằng AI** (nhập yêu cầu), **lịch sử phiên bản**.
+4. **Tải xuống**: Word `.docx` (công thức Equation gốc, sửa được trong Word), HTML (in ra PDF), Markdown.
+
+## API
+
+| Method | Đường dẫn | Mô tả |
+|---|---|---|
+| POST | `/api/jobs` (multipart `file`) | Tải lên + trích xuất |
+| GET | `/api/jobs/:id` | Trạng thái, markdown, html |
+| POST | `/api/jobs/:id/convert` | Chuyển đổi (AI nếu có key) |
+| POST | `/api/jobs/:id/refine` `{instruction}` | Sửa theo yêu cầu |
+| PUT | `/api/jobs/:id/markdown` `{markdown}` | Lưu sửa thủ công |
+| POST | `/api/jobs/:id/restore/:index` | Khôi phục phiên bản |
+| GET | `/api/jobs/:id/download?format=docx\|html\|md` | Tải xuống |
+
+## Giới hạn hiện tại
+- File `.doc` (Word 97-2003) cần lưu lại thành `.docx`.
+- Ảnh WMF/EMF không hiển thị trên trình duyệt (vẫn giữ trong file Word xuất ra).
+- PDF/ảnh bắt buộc có API key; hình vẽ trong PDF chỉ được ghi chú mô tả.
+- Dữ liệu lưu ở `data/jobs/` (chưa có đăng nhập / phân quyền người dùng).

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MathDoc – Chuẩn hoá tài liệu Toán</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">∑</span> MathDoc <small>Chuẩn hoá tài liệu Toán</small></div>
+    <div class="top-right">
+      <span id="aiBadge" class="badge">…</span>
+      <button id="newBtn" class="btn ghost hidden" title="Tải tài liệu khác">＋ Tài liệu mới</button>
+    </div>
+  </header>
+
+  <!-- Màn hình tải lên -->
+  <main id="uploadView" class="upload-view">
+    <section class="hero">
+      <h1>Chuyển tài liệu Toán về đúng chuẩn trình bày</h1>
+      <p>Tải lên file Word, PDF hoặc ảnh chụp đề. Hệ thống giải mã công thức MathType / Equation, sửa lỗi font (VNI, TCVN3), sắp xếp lại ký tự và định dạng toán học chuẩn LaTeX.</p>
+      <label id="drop" class="dropzone">
+        <input id="fileInput" type="file" accept=".docx,.pdf,.png,.jpg,.jpeg,.webp,.md,.txt" hidden>
+        <div class="drop-icon">⬆</div>
+        <div><b>Kéo thả file vào đây</b> hoặc bấm để chọn</div>
+        <div class="muted">.docx · .pdf · .png/.jpg · .md — tối đa <span id="maxMb">30</span>MB</div>
+      </label>
+      <div id="uploadMsg" class="msg"></div>
+    </section>
+    <section id="recent" class="recent hidden">
+      <h3>Tài liệu gần đây</h3>
+      <ul id="recentList"></ul>
+    </section>
+  </main>
+
+  <!-- Màn hình làm việc -->
+  <main id="workView" class="work-view hidden">
+    <div class="toolbar">
+      <div class="file-info">
+        <div id="fileName" class="file-name"></div>
+        <div id="fileStats" class="muted small"></div>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-view="preview">Xem trước</button>
+        <button class="tab" data-view="split">Sửa trực tiếp</button>
+        <button class="tab" data-view="compare">So sánh bản gốc</button>
+      </div>
+      <div class="actions">
+        <button id="convertBtn" class="btn primary">⚡ Chuyển đổi</button>
+        <div class="dropdown">
+          <button id="dlBtn" class="btn">⬇ Tải xuống ▾</button>
+          <div id="dlMenu" class="menu hidden">
+            <a data-fmt="docx">Word (.docx) – công thức Equation</a>
+            <a data-fmt="html">HTML (in ra PDF)</a>
+            <a data-fmt="md">Markdown + LaTeX (.md)</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="progress" class="progress hidden">
+      <div class="progress-label"><span class="spinner"></span><span id="progressText">Đang xử lý…</span></div>
+      <div class="bar"><div id="progressBar"></div></div>
+    </div>
+    <div id="alerts"></div>
+
+    <div class="workspace">
+      <div class="panes" id="panes" data-view="preview">
+        <section class="pane pane-original">
+          <div class="pane-head">Bản trích xuất gốc</div>
+          <div id="originalDoc" class="doc"></div>
+        </section>
+        <section class="pane pane-editor">
+          <div class="pane-head">Markdown + LaTeX <span class="muted small">(sửa trực tiếp – xem trước cập nhật ngay)</span>
+            <button id="saveBtn" class="btn small" disabled>Lưu thay đổi</button>
+          </div>
+          <textarea id="editor" spellcheck="false"></textarea>
+        </section>
+        <section class="pane pane-preview">
+          <div class="pane-head">Xem trước <span id="mathErr" class="err-pill hidden"></span></div>
+          <article id="preview" class="doc"></article>
+        </section>
+      </div>
+
+      <aside class="side">
+        <div class="card">
+          <h3>Yêu cầu sửa thêm</h3>
+          <textarea id="instruction" rows="4" placeholder="VD: Đưa 4 phương án A, B, C, D của mỗi câu lên cùng một dòng; đổi hệ phương trình sang dạng cases…"></textarea>
+          <div class="chips" id="chips"></div>
+          <button id="refineBtn" class="btn primary block">Gửi yêu cầu cho AI</button>
+        </div>
+        <div class="card">
+          <h3>Lịch sử phiên bản</h3>
+          <ol id="versions" class="versions"></ol>
+        </div>
+        <div class="card hidden" id="warnCard">
+          <h3>Cảnh báo</h3>
+          <ul id="warnList" class="warn-list"></ul>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
