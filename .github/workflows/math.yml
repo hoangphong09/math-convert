@@ -1,0 +1,21 @@
+# Rà soát bước xuất công thức sang Word (scripts/math/audit.mjs) mỗi lần push / mở PR.
+# Thất bại nếu có công thức xem trước trên web được nhưng xuất Word lỗi, sai lược đồ OMML, mất nội dung,
+# hoặc chữ tiếng Việt trong \text{...} bị sai.
+name: Kiểm tra công thức Word
+on:
+  push:
+    paths: ['server/**', 'scripts/math/**', 'package.json', 'package-lock.json', '.github/workflows/math.yml']
+  pull_request:
+    paths: ['server/**', 'scripts/math/**', 'package.json', 'package-lock.json', '.github/workflows/math.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run test:math

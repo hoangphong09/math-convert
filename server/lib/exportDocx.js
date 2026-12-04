@@ -2,64 +2,20 @@
 import path from 'path';
 import JSZip from 'jszip';
 import katex from 'katex';
-import { mml2omml } from 'mathml2omml';
-import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
+import { mathmlToOmml } from './mml2omml.js';
+import { validateOmml } from './ommlSchema.js';
 import { parseBlocks, inlineTokens } from './markdown.js';
 
 const xmlEsc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export function latexToOmml(tex, display = false) {
-  let mml = katex.renderToString(tex, { output: 'mathml', throwOnError: true, strict: 'ignore', displayMode: display });
-  mml = mml.replace(/^[\s\S]*?(<math[\s\S]*<\/math>)[\s\S]*$/, '$1')
-    .replace(/<annotation[\s\S]*?<\/annotation>/g, '')
-    .replace(/<\/?semantics>/g, '');
-  let omml = mml2omml(mml);
-  // mml2omml không escape nội dung chữ (vd. "x<y") -> escape lại trong <m:t>
-  omml = omml.replace(/(<m:t(?: [^>]*)?>)([\s\S]*?)(<\/m:t>)/g, (_, a, t, b) =>
-    a + t.replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + b);
-  omml = limitsToLimLow(omml);
-  // bỏ khai báo xmlns lặp (đã có ở thẻ gốc document)
-  omml = omml.replace(/ xmlns:(m|w)="[^"]*"/g, '');
+  const mml = katex.renderToString(tex, { output: 'mathml', throwOnError: true, strict: 'ignore', displayMode: display })
+    .replace(/^[\s\S]*?(<math[\s\S]*<\/math>)[\s\S]*$/, '$1');
+  const omml = mathmlToOmml(mml);
+  // Chốt chặn cuối: công thức sai lược đồ OMML có thể làm Word báo lỗi cả file -> coi là lỗi (ghi LaTeX gốc màu đỏ).
+  const errs = validateOmml(omml);
+  if (errs.length) throw new Error(`OMML không hợp lệ: ${errs[0]}`);
   return omml;
-}
-
-const M_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
-const LIM_OPS = /^(?:lim|max|min|sup|inf)\u2061?$/;
-
-/**
- * lim/max/min... dạng chỉ số dưới (m:sSub) -> m:limLow để Word đặt "x→x₀" ngay dưới chữ lim.
- * Làm trên cây XML (không dùng regex) để chỉ số dưới lồng nhau như x_{0} không làm hỏng thẻ.
- * Lỗi bất kỳ -> giữ nguyên OMML gốc (vẫn là công thức hợp lệ, chỉ hiển thị lim_{...} dạng chỉ số).
- */
-function limitsToLimLow(omml) {
-  try {
-    let bad = false;
-    const onError = (level) => { if (level !== 'warning') bad = true; };
-    const doc = new DOMParser({ onError }).parseFromString(omml, 'text/xml');
-    if (bad) return omml;
-    const subs = Array.from(doc.getElementsByTagNameNS(M_NS, 'sSub'));
-    let changed = false;
-    for (const sSub of subs) {
-      const kids = Array.from(sSub.childNodes).filter((n) => n.nodeType === 1);
-      const e = kids.find((n) => n.localName === 'e');
-      const sub = kids.find((n) => n.localName === 'sub');
-      if (!e || !sub) continue;
-      const runs = Array.from(e.childNodes).filter((n) => n.nodeType === 1);
-      if (runs.length !== 1 || runs[0].localName !== 'r' || !LIM_OPS.test(runs[0].textContent.trim())) continue;
-      const limLow = doc.createElementNS(M_NS, 'm:limLow');
-      const newE = doc.createElementNS(M_NS, 'm:e');
-      const lim = doc.createElementNS(M_NS, 'm:lim');
-      newE.appendChild(runs[0]);
-      while (sub.firstChild) lim.appendChild(sub.firstChild);
-      limLow.appendChild(newE);
-      limLow.appendChild(lim);
-      sSub.parentNode.replaceChild(limLow, sSub);
-      changed = true;
-    }
-    return changed ? new XMLSerializer().serializeToString(doc) : omml;
-  } catch {
-    return omml;
-  }
 }
 
 function imageSize(buf, ext) {
@@ -109,20 +65,22 @@ export async function markdownToDocx(md, mediaMap, { title = 'Tài liệu' } = {
     return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Picture ${id}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${xmlEsc(img.name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${img.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
   }
 
-  function mathXml(tex, display) {
+  // display: dựng như xem trước trên web (KaTeX displayMode) – phải khớp renderMath() trong markdown.js,
+  // nếu không công thức hiển thị được trên web vẫn có thể lỗi trong Word. para: đứng riêng một đoạn (m:oMathPara).
+  function mathXml(tex, display, para = display) {
     try {
       const o = latexToOmml(tex, display);
-      return display ? `<m:oMathPara>${o}</m:oMathPara>` : o;
+      return para ? `<m:oMathPara>${o}</m:oMathPara>` : o;
     } catch (e) {
       failures.push({ tex, message: e.message });
-      return `<w:r><w:rPr><w:color w:val="C00000"/></w:rPr><w:t xml:space="preserve">${xmlEsc(`$${tex}$`)}</w:t></w:r>`;
+      return `<w:r><w:rPr><w:color w:val="C00000"/></w:rPr><w:t xml:space="preserve">${xmlEsc(display ? `$$${tex}$$` : `$${tex}$`)}</w:t></w:r>`;
     }
   }
 
   function runs(text, extra = '') {
     let x = '';
     for (const tk of inlineTokens(text)) {
-      if (tk.t === 'math') x += mathXml(tk.v, false);
+      if (tk.t === 'math') x += mathXml(tk.v, tk.display, false); // $$...$$ giữa đoạn văn: chế độ hiển thị, nằm trong dòng
       else if (tk.t === 'br') x += '<w:r><w:br/></w:r>';
       else if (tk.t === 'img') { const img = addImage(tk.src); if (img) x += drawing(img); }
       else {
