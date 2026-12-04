@@ -30,6 +30,7 @@ async function init() {
   if (state.config.aiEnabled) { b.textContent = `AI: ${state.config.model}`; b.className = 'badge on'; }
   else { b.textContent = 'AI chưa bật – chỉ chuyển đổi cơ bản'; b.className = 'badge off'; b.title = 'Thêm ANTHROPIC_API_KEY vào file .env rồi khởi động lại máy chủ'; }
   $('#maxMb').textContent = state.config.maxUploadMb;
+  if (state.config.storageError) { $('#uploadMsg').className = 'msg error'; $('#uploadMsg').textContent = state.config.storageError; }
 
   $('#chips').innerHTML = SUGGESTIONS.map((s) => `<button class="chip">${escapeHtml(s)}</button>`).join('');
   $('#chips').addEventListener('click', (e) => { if (e.target.classList.contains('chip')) $('#instruction').value = e.target.textContent; });

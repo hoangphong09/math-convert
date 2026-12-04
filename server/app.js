@@ -95,7 +95,7 @@ async function streamTask(res, job, label, fn) {
 
 // ---------------- API ----------------
 app.get('/api/config', (_req, res) => {
-  res.json({ aiEnabled: aiEnabled(), model: MODEL, maxUploadMb: MAX_MB, directUploadMb: DIRECT_LIMIT_MB, blobUpload: store.useBlob });
+  res.json({ aiEnabled: aiEnabled(), model: MODEL, maxUploadMb: MAX_MB, directUploadMb: DIRECT_LIMIT_MB, blobUpload: store.useBlob, storageError: store.storageError });
 });
 
 // Cấp token cho trình duyệt tải file lớn thẳng lên Vercel Blob
@@ -283,7 +283,7 @@ app.use((err, _req, res, _next) => {
   if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: `File vượt quá ${MAX_MB}MB` });
   console.error(err);
   if (res.headersSent) return res.end();
-  res.status(500).json({ error: err.message });
+  res.status(err.status || 500).json({ error: err.message });
 });
 
 export default app;
