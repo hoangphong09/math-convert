@@ -2,34 +2,20 @@
 import path from 'path';
 import JSZip from 'jszip';
 import katex from 'katex';
-import { mml2omml } from 'mathml2omml';
-import { DOMParser } from '@xmldom/xmldom';
+import { mathmlToOmml } from './mml2omml.js';
+import { validateOmml } from './ommlSchema.js';
 import { parseBlocks, inlineTokens } from './markdown.js';
 
 const xmlEsc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export function latexToOmml(tex, display = false) {
-  let mml = katex.renderToString(tex, { output: 'mathml', throwOnError: true, strict: 'ignore', displayMode: display });
-  mml = mml.replace(/^[\s\S]*?(<math[\s\S]*<\/math>)[\s\S]*$/, '$1')
-    .replace(/<annotation[\s\S]*?<\/annotation>/g, '')
-    .replace(/<\/?semantics>/g, '');
-  let omml = mml2omml(mml);
-  // bỏ khai báo xmlns lặp (đã có ở thẻ gốc document)
-  omml = omml.replace(/ xmlns:(m|w)="[^"]*"/g, '');
-  // mml2omml không escape nội dung chữ (vd. "x<y") -> escape lại trong <m:t>
-  omml = omml.replace(/(<m:t(?: [^>]*)?>)([\s\S]*?)(<\/m:t>)/g, (_, a, t, b) =>
-    a + t.replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + b);
-  // lim/max/min dạng chỉ số dưới -> limLow để Word hiển thị đúng (chỉ nhận nếu XML vẫn hợp lệ)
-  const limOmml = omml.replace(/<m:sSub><m:sSubPr>(?:<m:ctrlPr\/>)?<\/m:sSubPr><m:e>(<m:r>(?:<m:rPr>[\s\S]*?<\/m:rPr>)?<m:t(?: [^>]*)?>(?:lim|max|min|sup|inf)⁡?<\/m:t><\/m:r>)<\/m:e><m:sub>([\s\S]*?)<\/m:sub><\/m:sSub>/g,
-    (_, run, sub) => `<m:limLow><m:e>${run}</m:e><m:lim>${sub}</m:lim></m:limLow>`);
-  if (limOmml !== omml && wellFormed(limOmml)) omml = limOmml;
+  const mml = katex.renderToString(tex, { output: 'mathml', throwOnError: true, strict: 'ignore', displayMode: display })
+    .replace(/^[\s\S]*?(<math[\s\S]*<\/math>)[\s\S]*$/, '$1');
+  const omml = mathmlToOmml(mml);
+  // Chốt chặn cuối: công thức sai lược đồ OMML có thể làm Word báo lỗi cả file -> coi là lỗi (ghi LaTeX gốc màu đỏ).
+  const errs = validateOmml(omml);
+  if (errs.length) throw new Error(`OMML không hợp lệ: ${errs[0]}`);
   return omml;
-}
-
-function wellFormed(xml) {
-  let ok = true;
-  new DOMParser({ onError: () => { ok = false; } }).parseFromString(`<r xmlns:m="m" xmlns:w="w">${xml}</r>`, 'text/xml');
-  return ok;
 }
 
 function imageSize(buf, ext) {
@@ -79,20 +65,22 @@ export async function markdownToDocx(md, mediaMap, { title = 'Tài liệu' } = {
     return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Picture ${id}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${xmlEsc(img.name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${img.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
   }
 
-  function mathXml(tex, display) {
+  // display: dựng như xem trước trên web (KaTeX displayMode) – phải khớp renderMath() trong markdown.js,
+  // nếu không công thức hiển thị được trên web vẫn có thể lỗi trong Word. para: đứng riêng một đoạn (m:oMathPara).
+  function mathXml(tex, display, para = display) {
     try {
       const o = latexToOmml(tex, display);
-      return display ? `<m:oMathPara>${o}</m:oMathPara>` : o;
+      return para ? `<m:oMathPara>${o}</m:oMathPara>` : o;
     } catch (e) {
       failures.push({ tex, message: e.message });
-      return `<w:r><w:rPr><w:color w:val="C00000"/></w:rPr><w:t xml:space="preserve">${xmlEsc(`$${tex}$`)}</w:t></w:r>`;
+      return `<w:r><w:rPr><w:color w:val="C00000"/></w:rPr><w:t xml:space="preserve">${xmlEsc(display ? `$$${tex}$$` : `$${tex}$`)}</w:t></w:r>`;
     }
   }
 
   function runs(text, extra = '') {
     let x = '';
     for (const tk of inlineTokens(text)) {
-      if (tk.t === 'math') x += mathXml(tk.v, false);
+      if (tk.t === 'math') x += mathXml(tk.v, tk.display, false); // $$...$$ giữa đoạn văn: chế độ hiển thị, nằm trong dòng
       else if (tk.t === 'br') x += '<w:r><w:br/></w:r>';
       else if (tk.t === 'img') { const img = addImage(tk.src); if (img) x += drawing(img); }
       else {

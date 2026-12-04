@@ -33,6 +33,14 @@ Ghi chú khi chạy trên Vercel:
 3. **Xem trước** (KaTeX), **sửa thủ công** (ô Markdown), **sửa bằng AI** (nhập yêu cầu), **lịch sử phiên bản**.
 4. **Tải xuống**: Word `.docx` (công thức Equation gốc, sửa được trong Word), HTML (in ra PDF), Markdown.
 
+## Kiểm tra công thức xuất Word
+
+```bash
+npm run test:math
+```
+
+Rà soát bước LaTeX → MathML (KaTeX) → OMML (`server/lib/mml2omml.js`) trên ~23.000 công thức (`scripts/math/corpus.mjs`): công thức nào xem trước trên web được thì file Word cũng phải xuất được, đúng lược đồ OMML (`server/lib/ommlSchema.js`), không mất ký tự / kiểu chữ, chữ tiếng Việt trong `\text{…}` đúng Unicode. Chạy tự động trên GitHub Actions. `node scripts/math/corpus-docx.mjs out.docx` xuất bộ công thức ra Word để soát bằng mắt.
+
 ## API
 
 | Method | Đường dẫn | Mô tả |

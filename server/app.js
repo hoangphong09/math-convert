@@ -244,7 +244,9 @@ app.get('/api/jobs/:id/download', wrap(async (req, res) => {
     res.setHeader('Content-Disposition', disp(`${base}.html`));
     return res.send(buildStandaloneHtml(md, media, job.name));
   }
-  const { buffer } = await markdownToDocx(md, media, { title: job.name });
+  const { buffer, failures } = await markdownToDocx(md, media, { title: job.name });
+  // Công thức không xuất được sang Word (ghi LaTeX màu đỏ trong file) -> ghi log để phát hiện (Vercel: tab Logs).
+  if (failures.length) console.warn(`[${job.id}] ${failures.length} công thức xuất Word lỗi:`, JSON.stringify(failures.slice(0, 20)));
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
   res.setHeader('Content-Disposition', disp(`${base}.docx`));
   res.send(buffer);
