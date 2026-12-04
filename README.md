@@ -14,7 +14,7 @@ npm start                 # http://localhost:3000
 
 1. Import repo GitHub này trên vercel.com → **Add New… → Project** (Framework Preset: *Other*, không cần build command).
 2. Tab **Storage** của project → **Create → Blob** → kết nối với project (Vercel tự thêm biến `BLOB_READ_WRITE_TOKEN`).
-3. **Settings → Environment Variables**: thêm `ANTHROPIC_API_KEY` (tuỳ chọn `CLAUDE_MODEL`, `CLAUDE_EFFORT`, `MAX_UPLOAD_MB`).
+3. **Settings → Environment Variables**: thêm `ANTHROPIC_API_KEY` (tuỳ chọn `CLAUDE_MODEL`, `CLAUDE_EFFORT`, `MAX_UPLOAD_MB`, `GA_MEASUREMENT_ID` để bật Google Analytics).
 4. Redeploy.
 
 Ghi chú khi chạy trên Vercel:

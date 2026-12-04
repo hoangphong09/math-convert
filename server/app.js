@@ -23,6 +23,8 @@ app.use(express.static(path.join(ROOT, 'public')));
 
 // Vercel giới hạn body request 4.5MB -> file lớn được trình duyệt tải thẳng lên Blob
 const MAX_MB = Number(process.env.MAX_UPLOAD_MB || 30);
+// Google Analytics 4 (vd: G-XXXXXXXXXX). Bỏ trống = không theo dõi.
+const GA_ID = /^G-[A-Z0-9]+$/i.test(process.env.GA_MEASUREMENT_ID || '') ? process.env.GA_MEASUREMENT_ID : null;
 const DIRECT_LIMIT_MB = store.useBlob ? 4 : MAX_MB;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_MB * 1024 * 1024 } });
 
@@ -95,7 +97,7 @@ async function streamTask(res, job, label, fn) {
 
 // ---------------- API ----------------
 app.get('/api/config', (_req, res) => {
-  res.json({ aiEnabled: aiEnabled(), model: MODEL, maxUploadMb: MAX_MB, directUploadMb: DIRECT_LIMIT_MB, blobUpload: store.useBlob, storageError: store.storageError });
+  res.json({ aiEnabled: aiEnabled(), model: MODEL, maxUploadMb: MAX_MB, directUploadMb: DIRECT_LIMIT_MB, blobUpload: store.useBlob, storageError: store.storageError, gaId: GA_ID });
 });
 
 // Cấp token cho trình duyệt tải file lớn thẳng lên Vercel Blob

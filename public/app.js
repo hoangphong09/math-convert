@@ -23,9 +23,25 @@ function toast(msg, ms = 2600) {
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), ms);
 }
 
+// ---------- Google Analytics ----------
+// Chỉ bật khi máy chủ có GA_MEASUREMENT_ID. Không gửi ?job=... lên GA để không lộ link tài liệu.
+function initAnalytics(id) {
+  if (!id) return;
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function () { window.dataLayer.push(arguments); };
+  window.gtag('js', new Date());
+  window.gtag('config', id, { page_location: location.origin + location.pathname, page_title: document.title });
+  const s = document.createElement('script');
+  s.async = true;
+  s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
+  document.head.appendChild(s);
+}
+const track = (name, params) => { if (window.gtag) window.gtag('event', name, params); };
+
 // ---------- Khởi động ----------
 async function init() {
   state.config = await api('/api/config');
+  initAnalytics(state.config.gaId);
   const b = $('#aiBadge');
   if (state.config.aiEnabled) { b.textContent = `AI: ${state.config.model}`; b.className = 'badge on'; }
   else { b.textContent = 'AI chưa bật – chỉ chuyển đổi cơ bản'; b.className = 'badge off'; b.title = 'Thêm ANTHROPIC_API_KEY vào file .env rồi khởi động lại máy chủ'; }
@@ -75,6 +91,7 @@ async function uploadFile(file) {
       job = await api('/api/jobs', { method: 'POST', body: fd });
     }
     rememberJob(job);
+    track('upload_file', { file_kind: job.kind, size_mb: Math.round(mb * 10) / 10 });
     msg.textContent = '';
     showWork(job);
   } catch (e) {
@@ -165,6 +182,7 @@ function bindWork() {
 
   $('#convertBtn').addEventListener('click', async () => {
     if (!confirmLeave()) return;
+    track('convert', { file_kind: state.job.kind, ai: Boolean(state.config.aiEnabled) });
     runTask(`/api/jobs/${state.job.id}/convert`, { useAI: true });
   });
 
@@ -198,6 +216,7 @@ function bindWork() {
   $('#dlMenu').addEventListener('click', async (e) => {
     const fmt = e.target.dataset.fmt; if (!fmt) return;
     if (state.dirty) await saveEdits();
+    track('download', { format: fmt });
     location.href = `/api/jobs/${state.job.id}/download?format=${fmt}`;
   });
   window.addEventListener('beforeunload', (e) => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
