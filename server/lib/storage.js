@@ -3,9 +3,34 @@ import fs from 'fs';
 import path from 'path';
 import { put, get, list, del } from '@vercel/blob';
 
+// Khi kết nối Blob store với tiền tố tuỳ chỉnh, Vercel đặt tên biến là <PREFIX>_READ_WRITE_TOKEN
+// thay vì BLOB_READ_WRITE_TOKEN. Thư viện @vercel/blob chỉ đọc BLOB_READ_WRITE_TOKEN, nên tự nhận diện.
+if (!process.env.BLOB_READ_WRITE_TOKEN) {
+  const alt = Object.entries(process.env).find(
+    ([k, v]) => k.endsWith('_READ_WRITE_TOKEN') && String(v).startsWith('vercel_blob_rw_'),
+  );
+  if (alt) process.env.BLOB_READ_WRITE_TOKEN = alt[1];
+}
+
 export const useBlob = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+const onVercel = Boolean(process.env.VERCEL);
 const LOCAL_DIR = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'data', 'jobs'));
-if (!useBlob && !process.env.VERCEL) fs.mkdirSync(LOCAL_DIR, { recursive: true });
+if (!useBlob && !onVercel) fs.mkdirSync(LOCAL_DIR, { recursive: true });
+
+// Trên Vercel, thư mục mã nguồn (/var/task) chỉ đọc và mỗi request có thể chạy ở một instance khác,
+// nên không thể lưu job ra ổ đĩa: bắt buộc phải có Vercel Blob.
+export const storageError = !useBlob && onVercel
+  ? 'Chưa cấu hình lưu trữ: thiếu biến môi trường BLOB_READ_WRITE_TOKEN. Trên Vercel, vào tab Storage của project → Create → Blob → Connect với project, rồi Redeploy.'
+  : null;
+if (storageError) console.error(storageError);
+
+function assertStorage() {
+  if (storageError) {
+    const e = new Error(storageError);
+    e.status = 503;
+    throw e;
+  }
+}
 
 const key = (id, rel) => `jobs/${id}/${rel}`;
 
@@ -22,6 +47,7 @@ export async function putFile(id, rel, buf, contentType = 'application/octet-str
     await put(key(id, rel), buf, { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType });
     return;
   }
+  assertStorage();
   const p = path.join(LOCAL_DIR, id, rel);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, buf);
@@ -34,6 +60,7 @@ export async function getFile(id, rel) {
     if (!r || r.statusCode !== 200) return null;
     return { buffer: await streamToBuffer(r.stream), contentType: r.blob.contentType };
   }
+  assertStorage();
   const p = path.join(LOCAL_DIR, id, rel);
   if (!fs.existsSync(p)) return null;
   return { buffer: fs.readFileSync(p), contentType: null };
