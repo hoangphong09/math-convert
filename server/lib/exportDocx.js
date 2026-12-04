@@ -3,7 +3,7 @@ import path from 'path';
 import JSZip from 'jszip';
 import katex from 'katex';
 import { mml2omml } from 'mathml2omml';
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { parseBlocks, inlineTokens } from './markdown.js';
 
 const xmlEsc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -14,22 +14,52 @@ export function latexToOmml(tex, display = false) {
     .replace(/<annotation[\s\S]*?<\/annotation>/g, '')
     .replace(/<\/?semantics>/g, '');
   let omml = mml2omml(mml);
-  // bỏ khai báo xmlns lặp (đã có ở thẻ gốc document)
-  omml = omml.replace(/ xmlns:(m|w)="[^"]*"/g, '');
   // mml2omml không escape nội dung chữ (vd. "x<y") -> escape lại trong <m:t>
   omml = omml.replace(/(<m:t(?: [^>]*)?>)([\s\S]*?)(<\/m:t>)/g, (_, a, t, b) =>
     a + t.replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + b);
-  // lim/max/min dạng chỉ số dưới -> limLow để Word hiển thị đúng (chỉ nhận nếu XML vẫn hợp lệ)
-  const limOmml = omml.replace(/<m:sSub><m:sSubPr>(?:<m:ctrlPr\/>)?<\/m:sSubPr><m:e>(<m:r>(?:<m:rPr>[\s\S]*?<\/m:rPr>)?<m:t(?: [^>]*)?>(?:lim|max|min|sup|inf)⁡?<\/m:t><\/m:r>)<\/m:e><m:sub>([\s\S]*?)<\/m:sub><\/m:sSub>/g,
-    (_, run, sub) => `<m:limLow><m:e>${run}</m:e><m:lim>${sub}</m:lim></m:limLow>`);
-  if (limOmml !== omml && wellFormed(limOmml)) omml = limOmml;
+  omml = limitsToLimLow(omml);
+  // bỏ khai báo xmlns lặp (đã có ở thẻ gốc document)
+  omml = omml.replace(/ xmlns:(m|w)="[^"]*"/g, '');
   return omml;
 }
 
-function wellFormed(xml) {
-  let ok = true;
-  new DOMParser({ onError: () => { ok = false; } }).parseFromString(`<r xmlns:m="m" xmlns:w="w">${xml}</r>`, 'text/xml');
-  return ok;
+const M_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+const LIM_OPS = /^(?:lim|max|min|sup|inf)\u2061?$/;
+
+/**
+ * lim/max/min... dạng chỉ số dưới (m:sSub) -> m:limLow để Word đặt "x→x₀" ngay dưới chữ lim.
+ * Làm trên cây XML (không dùng regex) để chỉ số dưới lồng nhau như x_{0} không làm hỏng thẻ.
+ * Lỗi bất kỳ -> giữ nguyên OMML gốc (vẫn là công thức hợp lệ, chỉ hiển thị lim_{...} dạng chỉ số).
+ */
+function limitsToLimLow(omml) {
+  try {
+    let bad = false;
+    const onError = (level) => { if (level !== 'warning') bad = true; };
+    const doc = new DOMParser({ onError }).parseFromString(omml, 'text/xml');
+    if (bad) return omml;
+    const subs = Array.from(doc.getElementsByTagNameNS(M_NS, 'sSub'));
+    let changed = false;
+    for (const sSub of subs) {
+      const kids = Array.from(sSub.childNodes).filter((n) => n.nodeType === 1);
+      const e = kids.find((n) => n.localName === 'e');
+      const sub = kids.find((n) => n.localName === 'sub');
+      if (!e || !sub) continue;
+      const runs = Array.from(e.childNodes).filter((n) => n.nodeType === 1);
+      if (runs.length !== 1 || runs[0].localName !== 'r' || !LIM_OPS.test(runs[0].textContent.trim())) continue;
+      const limLow = doc.createElementNS(M_NS, 'm:limLow');
+      const newE = doc.createElementNS(M_NS, 'm:e');
+      const lim = doc.createElementNS(M_NS, 'm:lim');
+      newE.appendChild(runs[0]);
+      while (sub.firstChild) lim.appendChild(sub.firstChild);
+      limLow.appendChild(newE);
+      limLow.appendChild(lim);
+      sSub.parentNode.replaceChild(limLow, sSub);
+      changed = true;
+    }
+    return changed ? new XMLSerializer().serializeToString(doc) : omml;
+  } catch {
+    return omml;
+  }
 }
 
 function imageSize(buf, ext) {
