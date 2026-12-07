@@ -56,6 +56,36 @@ body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;backgrou
 .menu a{display:block;padding:9px 14px;cursor:pointer}
 .menu a:hover{background:var(--accent-soft)}
 
+/* Chọn tính năng */
+.btn.primary.active{box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.task-panel{margin:14px 20px 0;padding:18px 20px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.task-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:14px}
+.task-head h2{margin:0 0 2px;font-size:17px}
+.icon-btn{border:0;background:none;color:var(--muted);font-size:16px;cursor:pointer;padding:2px 6px;border-radius:6px}
+.icon-btn:hover{background:#eef0f3;color:var(--ink)}
+.task-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.task-card{position:relative;display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1.5px solid var(--line);border-radius:12px;background:#fbfcfe;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;user-select:none;outline:none}
+.task-card:hover{border-color:#b9c6e6}
+.task-card:focus-visible{box-shadow:0 0 0 3px rgba(36,87,214,.25)}
+.task-card[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.task-card.disabled,.task-card.busy{opacity:.55;cursor:not-allowed}
+.task-top{display:flex;justify-content:space-between;align-items:center}
+.task-icon{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--accent);color:#fff;font-size:18px;font-weight:700}
+.task-card[data-task="layout"] .task-icon{background:#0f8a6b}
+.task-card[data-task="watermark"] .task-icon{background:#c2410c}
+.task-check{width:20px;height:20px;border-radius:6px;border:1.5px solid #b9c3d6;background:#fff;display:grid;place-items:center;font-size:13px;color:#fff}
+.task-card[aria-checked="true"] .task-check{background:var(--accent);border-color:var(--accent)}
+.task-card[aria-checked="true"] .task-check::after{content:"✓"}
+.task-title{font-weight:650;font-size:15px;margin-top:4px}
+.task-desc{color:var(--muted);font-size:13px;line-height:1.45;flex:1}
+.task-tag{align-self:flex-start;font-size:11px;padding:2px 8px;border-radius:99px;background:#e8eefc;color:var(--accent);font-weight:600}
+.task-tag.free{background:#e6f4ea;color:#1e7a34}
+.task-tag.warn{background:#fff4e0;color:var(--warn)}
+.task-opt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink);cursor:pointer;align-self:flex-start;padding:2px 0}
+.task-opt input:disabled+*{opacity:.5}
+.task-foot{display:flex;justify-content:flex-end;align-items:center;gap:14px;margin-top:14px}
+.task-foot #taskHint{flex:1}
+
 .progress{padding:8px 20px;background:#f7f9ff;border-bottom:1px solid var(--line)}
 .progress-label{display:flex;gap:8px;align-items:center;font-size:13px}
 .bar{height:4px;background:#dde3f0;border-radius:4px;margin-top:6px;overflow:hidden}
@@ -65,6 +95,12 @@ body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;backgrou
 #alerts .alert{margin:10px 20px 0;padding:10px 14px;border-radius:8px;font-size:13px}
 .alert.error{background:#fdecea;color:var(--danger)}
 .alert.info{background:#fff8e6;color:#6d4c00}
+.alert.ok{background:#eaf6ee;color:#1d5e30;position:relative;padding-right:34px!important}
+.alert-x{position:absolute;top:8px;right:8px;border:0;background:none;color:inherit;opacity:.6;cursor:pointer;font-size:13px}
+.alert-x:hover{opacity:1}
+.alert details{margin-top:6px}
+.alert summary{cursor:pointer;font-weight:500}
+.alert details ul{margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto;color:#33503c}
 
 .workspace{flex:1;display:flex;gap:14px;padding:14px 20px;min-height:0}
 .panes{flex:1;display:flex;gap:14px;min-width:0;min-height:0}
@@ -91,16 +127,12 @@ body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;backgrou
 .doc .math-block{margin:.4em 0;overflow-x:auto;overflow-y:hidden}
 .doc .math-error{color:var(--danger);background:#fdecea;font:12px ui-monospace,monospace;padding:1px 4px;border-radius:4px}
 .doc .math-error.flash{outline:2px solid var(--danger)}
-.doc:empty::before{content:"Chưa có nội dung. Bấm “Chuyển đổi” để bắt đầu.";color:var(--muted);font-family:system-ui}
+.doc:empty::before{content:"Chưa có nội dung. Chọn tính năng ở “✨ Xử lý tài liệu” rồi bấm “Bắt đầu xử lý”.";color:var(--muted);font-family:system-ui}
 
 /* Side */
 .side{width:320px;display:flex;flex-direction:column;gap:14px;overflow:auto}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;box-shadow:var(--shadow)}
 .card h3{margin:0 0 10px;font-size:14px}
-.card textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;resize:vertical}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.chip{font-size:12px;padding:3px 9px;border-radius:99px;background:#eef0f3;cursor:pointer;border:0}
-.chip:hover{background:var(--accent-soft);color:var(--accent)}
 .versions{list-style:none;padding:0;margin:0;max-height:260px;overflow:auto}
 .versions li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
 .versions li:first-child{border-top:0}
@@ -112,6 +144,7 @@ body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;backgrou
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1d2433;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:50}
 
 @media (max-width:1000px){
+  .task-grid{grid-template-columns:1fr}
   .workspace{flex-direction:column;overflow:auto}
   .side{width:auto}
   .panes{min-height:70vh}

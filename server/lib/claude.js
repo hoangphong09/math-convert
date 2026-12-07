@@ -35,13 +35,26 @@ TUYỆT ĐỐI KHÔNG thay đổi nội dung toán học, số liệu, đề bà
 ${FORMAT_RULES}`;
 
 const SYSTEM_TRANSCRIBE = `Bạn là biên tập viên tài liệu Toán tiếng Việt. Hãy chép lại CHÍNH XÁC và ĐẦY ĐỦ toàn bộ nội dung tài liệu được cung cấp (PDF/ảnh) sang Markdown + LaTeX, đúng thứ tự, không bỏ sót, không giải bài, không tóm tắt. Hình vẽ/đồ thị không chép được thì ghi chú dạng *[Hình: mô tả ngắn]*.
+Bỏ qua watermark (chữ hoặc logo mờ in chìm, in đè, chạy chéo trang) và số trang – đó không phải nội dung. Dòng đầu trang/chân trang (nếu có) chép thành một dòng riêng, không ghép vào câu hỏi.
 
 ${FORMAT_RULES}`;
 
-const SYSTEM_REFINE = `Bạn là biên tập viên tài liệu Toán tiếng Việt. Bạn nhận một tài liệu Markdown + LaTeX và một yêu cầu chỉnh sửa của người dùng.
-Thực hiện đúng yêu cầu, giữ nguyên mọi phần khác. Trả về TOÀN BỘ tài liệu sau khi sửa.
+const SYSTEM_LAYOUT = `Bạn là biên tập viên trình bày tài liệu Toán tiếng Việt. Bạn nhận một đoạn tài liệu Markdown + LaTeX.
+Nhiệm vụ DUY NHẤT: sắp xếp lại BỐ CỤC cho gọn gàng, nhất quán như một đề toán in ấn chuyên nghiệp.
 
-${FORMAT_RULES}`;
+ĐƯỢC PHÉP:
+- Đổi xuống dòng, dòng trống, thứ tự dòng trong cùng một câu hỏi khi bị đảo lộn rõ ràng do trích xuất.
+- Đặt tiêu đề phần lớn bằng "## ", mục con "### "; in đậm nhãn **Câu 1:**, **Ví dụ 2.**, **Dạng 4.**, **Lời giải:**…
+- Mỗi phương án A., B., C., D. và mỗi ý a), b), c), d) một dòng riêng, cách nhau một dòng trống.
+- Nối đoạn văn bị ngắt giữa câu; bỏ khoảng trắng, dòng trống, in đậm/nghiêng vụn vặt; thống nhất gạch đầu dòng "- ".
+
+TUYỆT ĐỐI KHÔNG:
+- Sửa, thêm, bớt hay viết lại BẤT KỲ công thức nào: mọi đoạn $...$ và $$...$$ phải được chép lại y nguyên từng ký tự, đúng thứ tự.
+- Đưa chữ thường vào công thức hoặc lấy chữ ra khỏi công thức (không bọc thêm $...$).
+- Sửa chính tả, đổi từ ngữ, dịch, tóm tắt, giải bài, thêm/bớt câu hỏi, đổi số liệu.
+- Đổi thứ tự các câu hỏi hay các phần.
+Giữ nguyên ảnh ![](media/...) đúng vị trí, giữ nguyên bảng Markdown, giữ nguyên đánh dấu [[CÔNG THỨC LỖI #n]].
+Chỉ trả về Markdown của đoạn tài liệu, không lời dẫn, không giải thích, không bọc trong \`\`\`.`;
 
 function extractText(msg) {
   if (msg.stop_reason === 'refusal') throw new Error('Claude từ chối xử lý đoạn này.');
@@ -131,26 +144,36 @@ export async function aiTranscribe(parts, onProgress) {
   return out.join('\n\n');
 }
 
-/** Sửa theo yêu cầu người dùng. Tài liệu dài được sửa theo từng phần. */
-export async function aiRefine(md, instruction, onProgress) {
-  if (md.length > 30000) {
-    const chunks = chunkMarkdown(md, 15000);
-    let done = 0;
-    onProgress?.(0, chunks.length);
-    const out = await pool(chunks, 4, async (chunk, i) => {
-      const { text } = await call({
-        system: SYSTEM_REFINE,
-        content: [{ type: 'text', text: `Đây là phần ${i + 1}/${chunks.length} của một tài liệu dài. Áp dụng yêu cầu cho phần này; nếu yêu cầu không liên quan tới phần này thì trả về nguyên văn.\n\n<tai_lieu>\n${chunk}\n</tai_lieu>\n\n<yeu_cau>\n${instruction}\n</yeu_cau>` }],
-      });
-      onProgress?.(++done, chunks.length);
-      return text;
-    });
-    return out.join('\n\n');
-  }
-  onProgress?.(0, 1);
-  const { text } = await call({
-    system: SYSTEM_REFINE,
-    content: [{ type: 'text', text: `<tai_lieu>\n${md}\n</tai_lieu>\n\n<yeu_cau>\n${instruction}\n</yeu_cau>\n\nTrả về toàn bộ tài liệu sau khi sửa.` }],
+/**
+ * Sắp xếp bố cục bằng AI, có bảo vệ nội dung: mỗi phần AI trả về phải giữ nguyên từng công thức và toàn bộ chữ/số
+ * (guard(trước, sau) trả về null); phần nào không đạt thì giữ nguyên bản đầu vào của phần đó.
+ * Trả về { markdown, rejected: [{ part, reason }] }.
+ */
+export function aiLayout(md, guard, onProgress) {
+  return guardedTransform(md, guard, async (chunk, i, n) => (await call({
+    system: SYSTEM_LAYOUT,
+    content: [{ type: 'text', text: `Đây là phần ${i + 1}/${n} của tài liệu. Hãy sắp xếp lại bố cục phần này:\n\n<tai_lieu>\n${chunk}\n</tai_lieu>` }],
+  })).text, onProgress);
+}
+
+/** Chia tài liệu, biến đổi từng phần bằng transform (song song), chỉ nhận phần qua được guard. Tách riêng để kiểm thử. */
+export async function guardedTransform(md, guard, transform, onProgress, maxChars = 10000) {
+  const chunks = chunkMarkdown(md, maxChars);
+  const rejected = [];
+  let done = 0;
+  onProgress?.(0, chunks.length);
+  const out = await pool(chunks, 4, async (chunk, i) => {
+    let result = chunk;
+    try {
+      const text = await transform(chunk, i, chunks.length);
+      const why = guard(chunk, text);
+      if (why) rejected.push({ part: i + 1, reason: why });
+      else result = text;
+    } catch (e) {
+      rejected.push({ part: i + 1, reason: e.message });
+    }
+    onProgress?.(++done, chunks.length);
+    return result;
   });
-  return text;
+  return { markdown: out.join('\n\n'), rejected };
 }
