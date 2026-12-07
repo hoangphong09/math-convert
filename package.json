@@ -9,12 +9,14 @@
     "dev": "node --watch server/index.js",
     "test:math": "node scripts/math/audit.mjs",
     "test:layout": "node scripts/layout/test.mjs",
-    "test:watermark": "node scripts/watermark/test.mjs"
+    "test:watermark": "node scripts/watermark/test.mjs",
+    "test:pdf": "node scripts/pdf/test.mjs"
   },
   "keywords": [],
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
+    "@tesseract.js-data/vie": "^1.0.0",
     "@vercel/blob": "^2.9.0",
     "@xmldom/xmldom": "^0.9.12",
     "cfb": "^1.2.2",
@@ -25,9 +27,11 @@
     "mammoth": "^1.13.0",
     "multer": "^2.5.0",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0",
     "uuid": "^14.0.3"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   }
 }

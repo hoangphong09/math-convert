@@ -68,7 +68,7 @@ body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;backgrou
 .task-card:hover{border-color:#b9c6e6}
 .task-card:focus-visible{box-shadow:0 0 0 3px rgba(36,87,214,.25)}
 .task-card[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft)}
-.task-card.disabled,.task-card.busy{opacity:.55;cursor:not-allowed}
+.task-card.busy{opacity:.55;cursor:not-allowed}
 .task-top{display:flex;justify-content:space-between;align-items:center}
 .task-icon{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--accent);color:#fff;font-size:18px;font-weight:700}
 .task-card[data-task="layout"] .task-icon{background:#0f8a6b}

@@ -3,12 +3,13 @@
 #   nhưng xuất Word lỗi, sai lược đồ OMML, mất nội dung, hoặc chữ tiếng Việt trong \text{...} bị sai.
 # - Kiểm thử "Sắp xếp bố cục" (scripts/layout/test.mjs): thất bại nếu công thức hay nội dung chữ bị thay đổi.
 # - Kiểm thử "Xoá watermark" (scripts/watermark/test.mjs): thất bại nếu xoá sót watermark, xoá nhầm nội dung hay công thức.
+# - Kiểm thử đọc PDF / ảnh (OCR) và chuyển biểu thức sang công thức khi không có AI (scripts/pdf/test.mjs).
 name: Kiểm tra công thức Word
 on:
   push:
-    paths: ['server/**', 'scripts/math/**', 'scripts/layout/**', 'scripts/watermark/**', 'package.json', 'package-lock.json', '.github/workflows/math.yml']
+    paths: ['server/**', 'scripts/math/**', 'scripts/layout/**', 'scripts/watermark/**', 'scripts/pdf/**', 'package.json', 'package-lock.json', '.github/workflows/math.yml']
   pull_request:
-    paths: ['server/**', 'scripts/math/**', 'scripts/layout/**', 'scripts/watermark/**', 'package.json', 'package-lock.json', '.github/workflows/math.yml']
+    paths: ['server/**', 'scripts/math/**', 'scripts/layout/**', 'scripts/watermark/**', 'scripts/pdf/**', 'package.json', 'package-lock.json', '.github/workflows/math.yml']
 jobs:
   audit:
     runs-on: ubuntu-latest
@@ -17,9 +18,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run test:math
       - run: npm run test:layout
       - run: npm run test:watermark
+      - run: npm run test:pdf

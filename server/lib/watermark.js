@@ -69,9 +69,10 @@ function stripInlineLinks(line, removed) {
 
 /**
  * Xoá watermark. suspectImages: ảnh được đánh dấu là watermark khi đọc file Word (ảnh chìm, ảnh mờ).
+ * suspectLines: dòng đầu/chân trang mà bộ đọc PDF nhận ra (nằm ở lề trên/dưới, lặp lại qua các trang).
  * Trả về { markdown, removed: [{ text, reason }], stats }.
  */
-export function removeWatermarks(input, { suspectImages = [] } = {}) {
+export function removeWatermarks(input, { suspectImages = [], suspectLines = [] } = {}) {
   const src = String(input ?? '').normalize('NFC').replace(/\r\n?/g, '\n');
   const locked = [];
   const md = replaceMath(src, (m) => { locked.push(m); return `${OPEN}${locked.length - 1}${CLOSE}`; });
@@ -79,6 +80,7 @@ export function removeWatermarks(input, { suspectImages = [] } = {}) {
   const stats = { promo: 0, links: 0, repeated: 0, pageNumbers: 0, images: 0 };
   const removed = [];
   const suspects = new Set(suspectImages.map((s) => String(s).replace(/^\/?/, '')));
+  const runningLines = new Set(suspectLines.map((s) => String(s).normalize('NFC').trim()));
 
   // Đếm số lần xuất hiện của từng dòng và từng ảnh
   const keyCount = new Map();
@@ -110,6 +112,8 @@ export function removeWatermarks(input, { suspectImages = [] } = {}) {
     }
     if (LOGO_NOTE_RE.test(t)) { drop(line, 'Logo / ảnh mờ', 'images'); continue; }
 
+    // Dòng nằm ở lề trên/dưới và lặp lại qua các trang (bộ đọc PDF đánh dấu)
+    if (runningLines.size && runningLines.has(t.replace(TOKEN_RE, (_, i) => locked[Number(i)]))) { drop(line, 'Đầu / chân trang lặp lại', 'repeated'); continue; }
     const hasMath = t.includes(OPEN);
     const p = plainText(t);
     const isProtected = PROTECTED_RE.test(p);
