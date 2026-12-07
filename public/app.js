@@ -127,6 +127,7 @@ function applyJob(job) {
   if (s.equations != null) parts.push(`${s.equations} công thức (${s.mathtype || 0} MathType, ${s.omml || 0} Equation)`);
   if (s.failed) parts.push(`${s.failed} lỗi giải mã`);
   if (s.images) parts.push(`${s.images} hình`);
+  if (s.pages) parts.push(`${s.pages} trang`);
   if (s.legacyFontRuns) parts.push(`${s.legacyFontRuns} đoạn font cũ đã sửa`);
   $('#fileStats').textContent = parts.join(' · ') || job.kind.toUpperCase();
 
@@ -157,7 +158,10 @@ function renderAlerts() {
 
 // ---------- Chọn tính năng ----------
 const TASK_ORDER = ['watermark', 'formula', 'layout']; // xoá rác trước, rồi rà soát công thức, sắp xếp bố cục sau cùng
-const needsText = (job) => (job.kind === 'pdf' || job.kind === 'image') && !job.markdown.trim();
+const isVisual = (job) => job.kind === 'pdf' || job.kind === 'image';
+const noText = (job) => isVisual(job) && !job.markdown.trim();
+// Có AI: PDF/ảnh được AI nhận dạng lại từ file gốc (một lần) – trước mọi bước khác
+const willTranscribe = (job, tasks) => isVisual(job) && state.config.aiEnabled && !job.transcribed && (noText(job) || tasks.includes('formula'));
 const selectedTasks = () => [...document.querySelectorAll('.task-card[aria-checked="true"]')].map((c) => c.dataset.task);
 
 function showTasks(open) {
@@ -174,19 +178,19 @@ function resetTasks() {
 function updateTaskUi() {
   const job = state.job; if (!job) return;
   const ai = state.config.aiEnabled;
-  const blocked = needsText(job) && !ai; // PDF/ảnh cần AI để có văn bản
-  document.querySelectorAll('.task-card').forEach((c) => c.classList.toggle('disabled', blocked));
-  $('#formulaTag').textContent = ai ? 'Dùng AI' : (needsText(job) ? 'Cần AI' : 'Cơ bản – chưa bật AI');
+  // Không AI: Word, PDF (lớp chữ) và ảnh (OCR) vẫn đọc được; nếu không đọc được chữ, máy chủ báo lỗi rõ ràng
+  $('#formulaTag').textContent = ai ? 'Dùng AI' : 'Theo quy tắc – chưa bật AI';
   $('#formulaTag').classList.toggle('warn', !ai);
   $('#layoutAi').disabled = !ai;
   $('#layoutAiOpt').title = ai ? 'AI sắp xếp thêm; phần nào làm đổi công thức/nội dung sẽ tự bị loại' : 'Cần cấu hình ANTHROPIC_API_KEY';
   const tasks = selectedTasks();
-  $('#runBtn').disabled = state.busy || blocked || !tasks.length;
+  $('#runBtn').disabled = state.busy || !tasks.length;
   $('#runBtn').textContent = tasks.length > 1 ? `Bắt đầu xử lý (${tasks.length} bước)` : 'Bắt đầu xử lý';
   let hint = '';
-  if (blocked) hint = 'File PDF/ảnh cần AI (ANTHROPIC_API_KEY) để nhận dạng nội dung trước khi xử lý.';
-  else if (needsText(job) && tasks.length) hint = 'PDF/ảnh: AI sẽ nhận dạng nội dung trước (kèm rà soát công thức), sau đó chạy các bước đã chọn.';
-  else if (!tasks.length) hint = 'Chọn ít nhất một tính năng.';
+  if (!tasks.length) hint = 'Chọn ít nhất một tính năng.';
+  else if (willTranscribe(job, tasks)) hint = 'PDF/ảnh: AI sẽ nhận dạng lại nội dung từ file gốc trước (kèm rà soát công thức), sau đó chạy các bước đã chọn.';
+  else if (job.kind === 'pdf' && !ai) hint = 'PDF được đọc trực tiếp từ lớp chữ (không AI): hình vẽ chưa được lấy ra, công thức phức tạp có thể chưa chuẩn. Bật AI để nhận dạng chính xác.';
+  else if (job.kind === 'image' && !ai) hint = 'Ảnh được nhận dạng chữ bằng OCR (không AI): hãy soát lại kết quả, nhất là công thức. Bật AI để nhận dạng chính xác.';
   $('#taskHint').textContent = hint;
 }
 
@@ -194,7 +198,8 @@ function buildSteps(tasks) {
   const job = state.job; const steps = [];
   const id = job.id;
   let formulaDone = false;
-  if (needsText(job)) { steps.push({ label: 'Nhận dạng PDF/ảnh, rà soát công thức', url: `/api/jobs/${id}/convert`, body: { useAI: true } }); formulaDone = true; }
+  if (willTranscribe(job, tasks)) { steps.push({ label: 'AI nhận dạng PDF/ảnh, rà soát công thức', url: `/api/jobs/${id}/convert`, body: { useAI: true } }); formulaDone = true; }
+  else if (noText(job)) steps.push({ label: job.kind === 'image' ? 'Nhận dạng chữ (OCR)' : 'Đọc chữ từ PDF', url: `/api/jobs/${id}/convert`, body: { useAI: false, readOnly: true } });
   for (const t of TASK_ORDER.filter((x) => tasks.includes(x))) {
     if (t === 'watermark') steps.push({ label: 'Xoá watermark', url: `/api/jobs/${id}/watermark`, body: {} });
     if (t === 'formula' && !formulaDone) steps.push({ label: 'Rà soát công thức, sửa lỗi font', url: `/api/jobs/${id}/convert`, body: { useAI: true } });
@@ -231,7 +236,7 @@ function bindWork() {
   $('#taskClose').addEventListener('click', () => showTasks(false));
   document.querySelectorAll('.task-card').forEach((card) => {
     const toggle = () => {
-      if (card.classList.contains('disabled') || state.busy) return;
+      if (state.busy) return;
       card.setAttribute('aria-checked', card.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
       updateTaskUi();
     };

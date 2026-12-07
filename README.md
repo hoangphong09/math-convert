@@ -30,9 +30,11 @@ Ghi chú khi chạy trên Vercel:
    - Font cũ VNI / TCVN3 (cả trong công thức) → Unicode (`legacyFonts.js`); ký tự font Symbol → ký hiệu toán
    - Tiêu đề, danh sách đánh số, bảng, hình ảnh
 
+**Không có AI vẫn dùng được cả 3 tính năng:** file Word được giải mã như trên; PDF có lớp chữ (xuất từ Word/LaTeX) được đọc trực tiếp bằng pdf.js (`server/lib/pdf.js` – bỏ chữ in chéo trang, nhận chữ đậm, chỉ số x²/uₙ, đánh dấu đầu/chân trang lặp lại qua các trang); ảnh chụp được nhận dạng chữ tiếng Việt bằng OCR chạy trên máy chủ (`server/lib/ocr.js`, tesseract.js – chất lượng phụ thuộc độ nét ảnh). Khi có `ANTHROPIC_API_KEY`, PDF/ảnh được AI nhận dạng lại từ file gốc (chính xác hơn nhiều, nhất là công thức nhiều tầng và hình vẽ). Chỉ PDF scan quá mờ hoặc chỉ có hình mới bắt buộc cần AI.
+
 Sau khi tải lên, người dùng chọn một hoặc nhiều tính năng; các bước chạy lần lượt (xoá watermark → rà soát công thức → sắp xếp format), mỗi bước lưu thành một phiên bản. PDF/ảnh được AI nhận dạng nội dung trước.
 
-2. **Rà soát công thức, sửa lỗi font (AI – Claude)** – `server/lib/claude.js`: rà soát toàn bộ văn bản theo từng phần, sửa chữ lỗi font còn sót, đưa mọi biểu thức về LaTeX. PDF và ảnh được Claude đọc trực tiếp (bỏ qua chữ/logo mờ in đè và số trang). Không có API key: chỉ chuẩn hoá cơ bản.
+2. **Rà soát công thức, sửa lỗi font (AI – Claude)** – `server/lib/claude.js`: rà soát toàn bộ văn bản theo từng phần, sửa chữ lỗi font còn sót, đưa mọi biểu thức về LaTeX. PDF và ảnh được Claude đọc trực tiếp (bỏ qua chữ/logo mờ in đè và số trang). Không có API key: chuyển biểu thức viết dạng chữ sang công thức theo quy tắc (`server/lib/textMath.js`: `x² − 1` → `$x^{2} - 1$`, `(2n + 1)/(n + 3)` → phân số, `√(x + 1)`, `≤`… – công thức tạo ra phải hiển thị được bằng KaTeX, không đụng nhãn A./a) và chữ tiếng Việt).
 3. **Sắp xếp lại format đề bài** – `server/lib/layout.js`: trình bày lại cho gọn, không sửa công thức. Chuẩn hoá nhãn **Câu 1:** / **Dạng 4.** / **Lời giải:**, tách phương án A–D và ý a)–d) mỗi ý một dòng, tiêu đề PHẦN/I. II., gộp in đậm vụn, nối đoạn bị ngắt giữa câu, dọn khoảng trắng và dòng trống. Mặc định theo quy tắc (không cần AI); tuỳ chọn *Kỹ hơn bằng AI*. Mọi công thức được khoá lại trước khi xử lý; sau cùng kiểm tra công thức giống hệt và chữ/số giữ nguyên – phần AI làm thay đổi nội dung tự bị loại.
 4. **Xoá watermark** – `server/lib/watermark.js` (theo quy tắc, không cần AI): xoá dòng đầu/chân trang lặp lại (≥ 3 lần), dòng quảng cáo (link web, nhóm Facebook/Zalo, "tài liệu được chia sẻ bởi…", số điện thoại liên hệ, "file word"…), link chèn giữa câu, số trang, logo (ảnh lặp lại ≥ 3 lần) và ảnh mờ/ảnh chìm trong file Word. Đầu/chân trang của file Word vốn không được trích xuất. Dòng có công thức và dòng nội dung câu hỏi (Câu, Bài, A., a), Lời giải, Chọn…) không bị xoá; tiêu đề phần và "Đề số n" không bị coi là đầu trang. Danh sách mục đã xoá hiện cho người dùng xem, khôi phục được qua lịch sử phiên bản.
 5. **Xem trước** (KaTeX), **sửa thủ công** (ô Markdown), **lịch sử phiên bản**.
@@ -42,6 +44,9 @@ Sau khi tải lên, người dùng chọn một hoặc nhiều tính năng; các
 
 ```bash
 npm run test:math
+npm run test:layout
+npm run test:watermark
+npm run test:pdf
 ```
 
 Rà soát bước LaTeX → MathML (KaTeX) → OMML (`server/lib/mml2omml.js`) trên ~23.000 công thức (`scripts/math/corpus.mjs`): công thức nào xem trước trên web được thì file Word cũng phải xuất được, đúng lược đồ OMML (`server/lib/ommlSchema.js`), không mất ký tự / kiểu chữ, chữ tiếng Việt trong `\text{…}` đúng Unicode. Chạy tự động trên GitHub Actions. `node scripts/math/corpus-docx.mjs out.docx` xuất bộ công thức ra Word để soát bằng mắt.

@@ -14,6 +14,9 @@ import { buildStandaloneHtml } from './lib/exportHtml.js';
 import { aiEnabled, aiNormalize, aiTranscribe, aiLayout, MODEL } from './lib/claude.js';
 import { tidyLayout, contentGuard, mathSegments, describeStats } from './lib/layout.js';
 import { removeWatermarks, describeWatermark } from './lib/watermark.js';
+import { pdfToMarkdown } from './lib/pdf.js';
+import { imageToMarkdown } from './lib/ocr.js';
+import { textToLatex } from './lib/textMath.js';
 import * as store from './lib/storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -46,7 +49,7 @@ function publicJob(job) {
   const opts = { resolveSrc: (s) => resolveMedia(job, s) };
   const { html, errors } = renderHtml(md, opts);
   return {
-    id: job.id, name: job.name, kind: job.kind, stats: job.stats, warnings: job.warnings, createdAt: job.createdAt,
+    id: job.id, name: job.name, kind: job.kind, stats: job.stats, warnings: job.warnings, createdAt: job.createdAt, transcribed: Boolean(job.transcribed),
     versions: job.versions.map((v, i) => ({ index: i, label: v.label, at: v.at })),
     markdown: md, html, mathErrors: errors,
     originalHtml: renderHtml(job.versions[0]?.markdown ?? '', opts).html,
@@ -145,8 +148,12 @@ app.post('/api/jobs', upload.single('file'), wrap(async (req, res) => {
     pushVersion(job, r.markdown, 'Trích xuất tự động');
   } else if (kind === 'markdown') {
     pushVersion(job, buffer.toString('utf8'), 'Tải lên');
+  } else if (await readVisualText(job, buffer)) {
+    // PDF có lớp chữ / ảnh đọc được bằng OCR: đã có văn bản ngay, dùng được mọi tính năng kể cả khi chưa bật AI
   } else {
-    job.warnings = ['File PDF/ảnh cần AI (Claude) để nhận dạng nội dung – được thực hiện tự động ở bước đầu tiên khi bạn bấm "Bắt đầu xử lý".'];
+    job.warnings = [kind === 'pdf'
+      ? 'Không đọc được chữ trong PDF này (bản scan mờ hoặc chỉ có hình) – cần AI (Claude) để nhận dạng nội dung.'
+      : 'Không nhận dạng được chữ trong ảnh – hãy chụp rõ hơn, hoặc bật AI (Claude) để nhận dạng.'];
     pushVersion(job, '', 'Tải lên');
   }
   await store.saveJob(job);
@@ -165,18 +172,34 @@ app.post('/api/jobs/:id/convert', wrap(async (req, res) => {
   const job = await requireJob(req, res);
   if (!job) return;
   const useAI = req.body?.useAI !== false;
-  const md = current(job);
-  const transcribe = (job.kind === 'pdf' || job.kind === 'image') && !md.trim();
+  let md = current(job);
+  const visual = job.kind === 'pdf' || job.kind === 'image';
+  const ai = aiEnabled() && useAI;
+  // Có AI: PDF/ảnh được AI nhận dạng lại từ file gốc (chính xác hơn nhiều so với lớp chữ PDF), một lần.
+  const transcribe = visual && ai && !job.transcribed;
 
-  if (!aiEnabled() || !useAI) {
-    if (transcribe) return res.status(400).json({ error: 'PDF/ảnh cần cấu hình ANTHROPIC_API_KEY để nhận dạng nội dung.' });
-    pushVersion(job, basicClean(md), 'Chuẩn hoá cơ bản (không AI)');
+  if (!ai) {
+    if (!md.trim() && visual) { // tài liệu tải lên trước khi có bộ đọc PDF / OCR
+      const f = await store.getFile(job.id, `original${job.ext}`);
+      if (f && await readVisualText(job, f.buffer)) md = current(job);
+    }
+    if (md.trim() && req.body?.readOnly) { // chỉ đọc chữ (bước đầu với tài liệu cũ), các bước khác chạy sau
+      await store.saveJob(job);
+      return res.json({ type: 'done', job: publicJob(job), note: 'Đã đọc chữ từ tài liệu (không AI).' });
+    }
+    if (!md.trim()) {
+      return res.status(400).json({ error: `Không đọc được chữ trong ${job.kind === 'image' ? 'ảnh' : 'PDF'} này (bản scan mờ hoặc chỉ có hình). Cần AI để nhận dạng: thêm ANTHROPIC_API_KEY trong cấu hình máy chủ (Vercel → Settings → Environment Variables).` });
+    }
+    const r = textToLatex(basicClean(md));
+    pushVersion(job, r.markdown, 'Rà soát công thức (theo quy tắc, không AI)');
     await store.saveJob(job);
-    return res.json({ type: 'done', job: publicJob(job), note: 'Đã chuẩn hoá cơ bản (công thức MathType/Equation và font VNI/TCVN3 đã được giải mã khi tải lên). Cần ANTHROPIC_API_KEY để AI rà soát toàn bộ.' });
+    const what = r.converted ? `Đã chuyển ${r.converted} biểu thức viết dạng chữ thành công thức (vd: x² − 1 → $x^{2} - 1$, a/b → phân số) và dọn khoảng trắng.` : 'Không tìm thấy biểu thức dạng chữ cần chuyển; đã dọn khoảng trắng.';
+    return res.json({ type: 'done', job: publicJob(job), note: `${what} Công thức MathType/Equation và font VNI/TCVN3 được giải mã ngay khi tải lên. Bật AI (ANTHROPIC_API_KEY) để rà soát kỹ toàn bộ.` });
   }
 
   await streamTask(res, job, transcribe ? 'AI nhận dạng PDF/ảnh' : 'AI rà soát công thức, sửa lỗi font', async (progress) => {
     if (transcribe) {
+      job.transcribed = true; // được lưu cùng phiên bản mới khi xong
       const f = await store.getFile(job.id, `original${job.ext}`);
       if (!f) throw new Error('Không tìm thấy file gốc');
       if (job.kind === 'pdf') return aiTranscribe(await splitPdf(f.buffer), progress);
@@ -192,7 +215,7 @@ app.post('/api/jobs/:id/watermark', wrap(async (req, res) => {
   if (!job) return;
   const md = current(job);
   if (!md.trim()) return res.status(400).json({ error: 'Tài liệu chưa có nội dung văn bản. Với PDF/ảnh, cần nhận dạng nội dung trước.' });
-  const r = removeWatermarks(md, { suspectImages: job.watermarkMedia || [] });
+  const r = removeWatermarks(md, { suspectImages: job.watermarkMedia || [], suspectLines: job.runningLines || [] });
   if (!r.removed.length) return res.json({ type: 'done', job: publicJob(job), note: 'Không tìm thấy watermark nào cần xoá.' });
   pushVersion(job, r.markdown, 'Xoá watermark');
   await store.saveJob(job);
@@ -304,6 +327,31 @@ app.delete('/api/jobs/:id', wrap(async (req, res) => {
 }));
 
 // ---------------- Tiện ích ----------------
+/** Đọc chữ của PDF (lớp chữ) hoặc ảnh (OCR) – không cần AI – vào job. Trả về true nếu đọc được. */
+async function readVisualText(job, buffer) {
+  try {
+    if (job.kind === 'pdf') {
+      const r = await pdfToMarkdown(buffer);
+      if (!r.hasText) return false;
+      job.stats = { ...job.stats, pages: r.stats.pages };
+      job.warnings = r.warnings;
+      job.runningLines = r.runningLines;
+      pushVersion(job, r.markdown, 'Đọc chữ từ PDF (không AI)');
+      return true;
+    }
+    if (job.kind === 'image') {
+      const r = await imageToMarkdown(buffer);
+      if (!r.hasText) return false;
+      job.warnings = r.warnings;
+      pushVersion(job, r.markdown, 'Nhận dạng chữ từ ảnh (OCR, không AI)');
+      return true;
+    }
+  } catch (e) {
+    console.warn(`[${job.id}] không đọc được chữ (${job.kind}):`, e?.message);
+  }
+  return false;
+}
+
 function basicClean(md) {
   return md
     .normalize('NFC')
