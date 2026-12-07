@@ -18,7 +18,7 @@ npm start                 # http://localhost:3000
 4. Redeploy.
 
 Ghi chú khi chạy trên Vercel:
-- Mỗi lần "Chuyển đổi"/"Sửa" chạy trong một request, tối đa 300 giây (`vercel.json`). Tài liệu được chia phần và xử lý song song; tài liệu rất dài có thể vượt giới hạn – khi đó dùng model nhanh hơn (`CLAUDE_MODEL=claude-sonnet-5-5`) hoặc tách file.
+- Mỗi bước xử lý bằng AI chạy trong một request, tối đa 300 giây (`vercel.json`). Tài liệu được chia phần và xử lý song song; tài liệu rất dài có thể vượt giới hạn – khi đó dùng model nhanh hơn (`CLAUDE_MODEL=claude-sonnet-5-5`) hoặc tách file.
 - File > 4MB được trình duyệt tải thẳng lên Vercel Blob (Vercel giới hạn body request 4.5MB).
 - Dữ liệu tài liệu lưu dạng private trong Blob; chỉ ai có link `?job=...` mới mở được.
 
@@ -29,10 +29,14 @@ Ghi chú khi chạy trên Vercel:
    - Công thức Word Equation (OMML) → LaTeX (`omml.js`)
    - Font cũ VNI / TCVN3 (cả trong công thức) → Unicode (`legacyFonts.js`); ký tự font Symbol → ký hiệu toán
    - Tiêu đề, danh sách đánh số, bảng, hình ảnh
-2. **Chuyển đổi bằng AI (Claude)** – `server/lib/claude.js`: rà soát toàn bộ văn bản theo từng phần, sửa chữ lỗi font còn sót, đưa mọi biểu thức về LaTeX, sắp xếp lại câu hỏi/phương án. PDF và ảnh được Claude đọc trực tiếp.
-3. **Sắp xếp bố cục** – `server/lib/layout.js`: khi chỉ cần trình bày lại cho gọn (không sửa công thức). Chuẩn hoá nhãn **Câu 1:** / **Dạng 4.** / **Lời giải:**, tách phương án A–D và ý a)–d) mỗi ý một dòng, tiêu đề PHẦN/I. II., gộp in đậm vụn, nối đoạn bị ngắt giữa câu, dọn khoảng trắng và dòng trống. Hai chế độ: *Nhanh* (theo quy tắc, không cần AI) và *Kỹ hơn bằng AI*. Mọi công thức được khoá lại trước khi xử lý; sau cùng kiểm tra công thức giống hệt và chữ/số giữ nguyên – phần AI làm thay đổi nội dung tự bị loại.
-4. **Xem trước** (KaTeX), **sửa thủ công** (ô Markdown), **sửa bằng AI** (nhập yêu cầu), **lịch sử phiên bản**.
-5. **Tải xuống**: Word `.docx` (công thức Equation gốc, sửa được trong Word), HTML (in ra PDF), Markdown.
+
+Sau khi tải lên, người dùng chọn một hoặc nhiều tính năng; các bước chạy lần lượt (xoá watermark → rà soát công thức → sắp xếp format), mỗi bước lưu thành một phiên bản. PDF/ảnh được AI nhận dạng nội dung trước.
+
+2. **Rà soát công thức, sửa lỗi font (AI – Claude)** – `server/lib/claude.js`: rà soát toàn bộ văn bản theo từng phần, sửa chữ lỗi font còn sót, đưa mọi biểu thức về LaTeX. PDF và ảnh được Claude đọc trực tiếp (bỏ qua chữ/logo mờ in đè và số trang). Không có API key: chỉ chuẩn hoá cơ bản.
+3. **Sắp xếp lại format đề bài** – `server/lib/layout.js`: trình bày lại cho gọn, không sửa công thức. Chuẩn hoá nhãn **Câu 1:** / **Dạng 4.** / **Lời giải:**, tách phương án A–D và ý a)–d) mỗi ý một dòng, tiêu đề PHẦN/I. II., gộp in đậm vụn, nối đoạn bị ngắt giữa câu, dọn khoảng trắng và dòng trống. Mặc định theo quy tắc (không cần AI); tuỳ chọn *Kỹ hơn bằng AI*. Mọi công thức được khoá lại trước khi xử lý; sau cùng kiểm tra công thức giống hệt và chữ/số giữ nguyên – phần AI làm thay đổi nội dung tự bị loại.
+4. **Xoá watermark** – `server/lib/watermark.js` (theo quy tắc, không cần AI): xoá dòng đầu/chân trang lặp lại (≥ 3 lần), dòng quảng cáo (link web, nhóm Facebook/Zalo, "tài liệu được chia sẻ bởi…", số điện thoại liên hệ, "file word"…), link chèn giữa câu, số trang, logo (ảnh lặp lại ≥ 3 lần) và ảnh mờ/ảnh chìm trong file Word. Đầu/chân trang của file Word vốn không được trích xuất. Dòng có công thức và dòng nội dung câu hỏi (Câu, Bài, A., a), Lời giải, Chọn…) không bị xoá; tiêu đề phần và "Đề số n" không bị coi là đầu trang. Danh sách mục đã xoá hiện cho người dùng xem, khôi phục được qua lịch sử phiên bản.
+5. **Xem trước** (KaTeX), **sửa thủ công** (ô Markdown), **lịch sử phiên bản**.
+6. **Tải xuống**: Word `.docx` (công thức Equation gốc, sửa được trong Word), HTML (in ra PDF), Markdown.
 
 ## Kiểm tra công thức xuất Word
 
@@ -48,9 +52,9 @@ Rà soát bước LaTeX → MathML (KaTeX) → OMML (`server/lib/mml2omml.js`) t
 |---|---|---|
 | POST | `/api/jobs` (multipart `file`) | Tải lên + trích xuất |
 | GET | `/api/jobs/:id` | Trạng thái, markdown, html |
-| POST | `/api/jobs/:id/convert` | Chuyển đổi (AI nếu có key) |
+| POST | `/api/jobs/:id/convert` | Rà soát công thức, sửa lỗi font trên bản hiện tại (AI nếu có key); PDF/ảnh: nhận dạng |
+| POST | `/api/jobs/:id/watermark` | Xoá watermark (trả về danh sách mục đã xoá) |
 | POST | `/api/jobs/:id/layout` `{useAI}` | Chỉ sắp xếp bố cục (giữ nguyên công thức, nội dung) |
-| POST | `/api/jobs/:id/refine` `{instruction}` | Sửa theo yêu cầu |
 | PUT | `/api/jobs/:id/markdown` `{markdown}` | Lưu sửa thủ công |
 | POST | `/api/jobs/:id/restore/:index` | Khôi phục phiên bản |
 | GET | `/api/jobs/:id/download?format=docx\|html\|md` | Tải xuống |

@@ -24,7 +24,7 @@ function scanMath(md) {
 }
 
 /** Thay mỗi công thức bằng fn(chuỗi công thức). */
-function replaceMath(md, fn) {
+export function replaceMath(md, fn) {
   let res = '';
   let last = 0;
   for (const { start, end } of scanMath(md)) { res += md.slice(last, start) + fn(md.slice(start, end)); last = end; }

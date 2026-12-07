@@ -2,14 +2,6 @@
 const $ = (s) => document.querySelector(s);
 const state = { job: null, config: null, dirty: false, busy: false, renderTimer: null };
 
-const SUGGESTIONS = [
-  'Đưa 4 phương án A, B, C, D của mỗi câu lên cùng một dòng',
-  'Viết hệ phương trình bằng \\begin{cases}',
-  'Đánh lại số thứ tự câu hỏi liên tục từ 1',
-  'Bỏ in đậm thừa, chỉ in đậm nhãn "Câu", "Ví dụ"',
-  'Các ý a), b), c), d) mỗi ý một dòng',
-];
-
 async function api(url, opts = {}) {
   const res = await fetch(url, opts);
   const data = await res.json().catch(() => ({}));
@@ -47,9 +39,6 @@ async function init() {
   else { b.textContent = 'AI chưa bật – chỉ chuyển đổi cơ bản'; b.className = 'badge off'; b.title = 'Thêm ANTHROPIC_API_KEY vào file .env rồi khởi động lại máy chủ'; }
   $('#maxMb').textContent = state.config.maxUploadMb;
   if (state.config.storageError) { $('#uploadMsg').className = 'msg error'; $('#uploadMsg').textContent = state.config.storageError; }
-
-  $('#chips').innerHTML = SUGGESTIONS.map((s) => `<button class="chip">${escapeHtml(s)}</button>`).join('');
-  $('#chips').addEventListener('click', (e) => { if (e.target.classList.contains('chip')) $('#instruction').value = e.target.textContent; });
 
   bindUpload();
   bindWork();
@@ -93,7 +82,7 @@ async function uploadFile(file) {
     rememberJob(job);
     track('upload_file', { file_kind: job.kind, size_mb: Math.round(mb * 10) / 10 });
     msg.textContent = '';
-    showWork(job);
+    showWork(job, { openTasks: true });
   } catch (e) {
     msg.className = 'msg error'; msg.textContent = e.message;
   } finally { $('#fileInput').value = ''; }
@@ -121,10 +110,13 @@ async function openJob(id) {
 }
 
 // ---------- Work view ----------
-function showWork(job) {
+function showWork(job, { openTasks = false } = {}) {
   $('#uploadView').classList.add('hidden'); $('#workView').classList.remove('hidden'); $('#newBtn').classList.remove('hidden');
   history.replaceState(null, '', `/?job=${job.id}`);
+  state.notes = []; state.lastError = null;
   applyJob(job);
+  resetTasks();
+  showTasks(openTasks || job.versions.length <= 1);
 }
 
 function applyJob(job) {
@@ -148,13 +140,67 @@ function applyJob(job) {
   $('#warnList').innerHTML = warns.map((w) => `<li>${escapeHtml(w)}</li>`).join('');
 
   setBusy(state.busy);
-  $('#convertBtn').textContent = job.versions.length > 1 ? '⚡ Chuyển đổi lại' : '⚡ Chuyển đổi';
+  renderAlerts();
+}
 
+function renderAlerts() {
   const alerts = [];
   if (state.lastError) alerts.push(`<div class="alert error">Lỗi: ${escapeHtml(state.lastError)}</div>`);
-  if (state.lastNote) alerts.push(`<div class="alert info">${escapeHtml(state.lastNote)}</div>`);
-  if (!state.config.aiEnabled && job.versions.length <= 1) alerts.push('<div class="alert info">AI chưa được bật: “Chuyển đổi” sẽ chỉ chuẩn hoá cơ bản (công thức MathType/Equation và font VNI/TCVN3 vẫn được giải mã). Để AI rà soát toàn bộ văn bản, thêm <code>ANTHROPIC_API_KEY</code> vào file <code>.env</code>.</div>');
+  for (const n of state.notes || []) {
+    const details = n.details?.length
+      ? `<details><summary>Xem ${n.details.length} mục đã xoá</summary><ul>${n.details.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul></details>` : '';
+    alerts.push(`<div class="alert ok"><button class="alert-x" data-note="${state.notes.indexOf(n)}" title="Ẩn">✕</button><b>${escapeHtml(n.step)}:</b> ${escapeHtml(n.note)}${details}</div>`);
+  }
   $('#alerts').innerHTML = alerts.join('');
+  $('#alerts').onclick = (e) => { const i = e.target.dataset?.note; if (i != null) { state.notes.splice(Number(i), 1); renderAlerts(); } };
+}
+
+// ---------- Chọn tính năng ----------
+const TASK_ORDER = ['watermark', 'formula', 'layout']; // xoá rác trước, rồi rà soát công thức, sắp xếp bố cục sau cùng
+const needsText = (job) => (job.kind === 'pdf' || job.kind === 'image') && !job.markdown.trim();
+const selectedTasks = () => [...document.querySelectorAll('.task-card[aria-checked="true"]')].map((c) => c.dataset.task);
+
+function showTasks(open) {
+  $('#taskPanel').classList.toggle('hidden', !open);
+  $('#tasksBtn').classList.toggle('active', open);
+}
+
+function resetTasks() {
+  document.querySelectorAll('.task-card').forEach((c) => c.setAttribute('aria-checked', 'false'));
+  $('#layoutAi').checked = false;
+  updateTaskUi();
+}
+
+function updateTaskUi() {
+  const job = state.job; if (!job) return;
+  const ai = state.config.aiEnabled;
+  const blocked = needsText(job) && !ai; // PDF/ảnh cần AI để có văn bản
+  document.querySelectorAll('.task-card').forEach((c) => c.classList.toggle('disabled', blocked));
+  $('#formulaTag').textContent = ai ? 'Dùng AI' : (needsText(job) ? 'Cần AI' : 'Cơ bản – chưa bật AI');
+  $('#formulaTag').classList.toggle('warn', !ai);
+  $('#layoutAi').disabled = !ai;
+  $('#layoutAiOpt').title = ai ? 'AI sắp xếp thêm; phần nào làm đổi công thức/nội dung sẽ tự bị loại' : 'Cần cấu hình ANTHROPIC_API_KEY';
+  const tasks = selectedTasks();
+  $('#runBtn').disabled = state.busy || blocked || !tasks.length;
+  $('#runBtn').textContent = tasks.length > 1 ? `Bắt đầu xử lý (${tasks.length} bước)` : 'Bắt đầu xử lý';
+  let hint = '';
+  if (blocked) hint = 'File PDF/ảnh cần AI (ANTHROPIC_API_KEY) để nhận dạng nội dung trước khi xử lý.';
+  else if (needsText(job) && tasks.length) hint = 'PDF/ảnh: AI sẽ nhận dạng nội dung trước (kèm rà soát công thức), sau đó chạy các bước đã chọn.';
+  else if (!tasks.length) hint = 'Chọn ít nhất một tính năng.';
+  $('#taskHint').textContent = hint;
+}
+
+function buildSteps(tasks) {
+  const job = state.job; const steps = [];
+  const id = job.id;
+  let formulaDone = false;
+  if (needsText(job)) { steps.push({ label: 'Nhận dạng PDF/ảnh, rà soát công thức', url: `/api/jobs/${id}/convert`, body: { useAI: true } }); formulaDone = true; }
+  for (const t of TASK_ORDER.filter((x) => tasks.includes(x))) {
+    if (t === 'watermark') steps.push({ label: 'Xoá watermark', url: `/api/jobs/${id}/watermark`, body: {} });
+    if (t === 'formula' && !formulaDone) steps.push({ label: 'Rà soát công thức, sửa lỗi font', url: `/api/jobs/${id}/convert`, body: { useAI: true } });
+    if (t === 'layout') { const useAI = $('#layoutAi').checked; steps.push({ label: useAI ? 'Sắp xếp format đề bài (AI)' : 'Sắp xếp format đề bài', url: `/api/jobs/${id}/layout`, body: { useAI } }); }
+  }
+  return steps;
 }
 
 function showMathErrors(errors) {
@@ -181,27 +227,26 @@ function bindWork() {
     $('#panes').dataset.view = t.dataset.view;
   }));
 
-  $('#convertBtn').addEventListener('click', async () => {
-    if (!confirmLeave()) return;
-    track('convert', { file_kind: state.job.kind, ai: Boolean(state.config.aiEnabled) });
-    runTask(`/api/jobs/${state.job.id}/convert`, { useAI: true });
+  $('#tasksBtn').addEventListener('click', () => showTasks($('#taskPanel').classList.contains('hidden')));
+  $('#taskClose').addEventListener('click', () => showTasks(false));
+  document.querySelectorAll('.task-card').forEach((card) => {
+    const toggle = () => {
+      if (card.classList.contains('disabled') || state.busy) return;
+      card.setAttribute('aria-checked', card.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+      updateTaskUi();
+    };
+    card.addEventListener('click', (e) => { if (!e.target.closest('.task-opt')) toggle(); });
+    card.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } });
   });
-
-  $('#layoutBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#layoutMenu').classList.toggle('hidden'); $('#dlMenu').classList.add('hidden'); });
-  document.addEventListener('click', () => $('#layoutMenu').classList.add('hidden'));
-  $('#layoutMenu').addEventListener('click', async (e) => {
-    const mode = e.target.closest('[data-mode]')?.dataset.mode; if (!mode) return;
-    if (mode === 'ai' && !state.config.aiEnabled) return toast('Cần cấu hình ANTHROPIC_API_KEY để sắp xếp bằng AI. Hãy dùng chế độ “Nhanh”.', 4000);
+  $('#layoutAi').addEventListener('change', () => { // tích "Kỹ hơn bằng AI" thì chọn luôn thẻ sắp xếp
+    if ($('#layoutAi').checked) $('.task-card[data-task="layout"]').setAttribute('aria-checked', 'true');
+    updateTaskUi();
+  });
+  $('#runBtn').addEventListener('click', async () => {
+    const tasks = selectedTasks(); if (!tasks.length) return;
     if (state.dirty) await saveEdits();
-    track('layout', { mode, file_kind: state.job.kind });
-    runTask(`/api/jobs/${state.job.id}/layout`, { useAI: mode === 'ai' });
-  });
-
-  $('#refineBtn').addEventListener('click', async () => {
-    const instruction = $('#instruction').value.trim();
-    if (!instruction) return toast('Hãy nhập yêu cầu sửa');
-    if (!confirmLeave()) return;
-    runTask(`/api/jobs/${state.job.id}/refine`, { instruction });
+    track('run_tasks', { tasks: tasks.join(','), file_kind: state.job.kind, layout_ai: $('#layoutAi').checked });
+    runSteps(buildSteps(tasks));
   });
 
   $('#versions').addEventListener('click', async (e) => {
@@ -222,7 +267,7 @@ function bindWork() {
   $('#saveBtn').addEventListener('click', saveEdits);
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 's' && state.dirty) { e.preventDefault(); saveEdits(); } });
 
-  $('#dlBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#dlMenu').classList.toggle('hidden'); $('#layoutMenu').classList.add('hidden'); });
+  $('#dlBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#dlMenu').classList.toggle('hidden'); });
   document.addEventListener('click', () => $('#dlMenu').classList.add('hidden'));
   $('#dlMenu').addEventListener('click', async (e) => {
     const fmt = e.target.dataset.fmt; if (!fmt) return;
@@ -247,54 +292,65 @@ function setBusy(busy, text) {
   state.busy = busy;
   $('#progress').classList.toggle('hidden', !busy);
   if (text) $('#progressText').textContent = text;
-  ['#convertBtn', '#refineBtn', '#layoutBtn'].forEach((sel) => { $(sel).disabled = busy; });
+  $('#tasksBtn').disabled = busy;
+  document.querySelectorAll('.task-card').forEach((c) => c.classList.toggle('busy', busy));
+  updateTaskUi();
   $('#saveBtn').disabled = busy || !state.dirty;
   $('#editor').readOnly = busy;
 }
 
-async function runTask(url, body) {
+/** Chạy một bước: JSON (nhanh) hoặc NDJSON (tác vụ AI, có tiến độ). Trả về { job, note, details }. */
+async function callTask(url, body, prefix) {
+  const res = await fetch(url, json('POST', body));
+  if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Lỗi ${res.status}`); }
+  if (!(res.headers.get('content-type') || '').includes('ndjson')) return res.json();
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+      if (!line) continue;
+      const ev = JSON.parse(line);
+      if (ev.type === 'progress') {
+        $('#progressText').textContent = `${prefix}${ev.total > 1 ? ` – xong ${ev.done}/${ev.total} phần` : '…'}`;
+        $('#progressBar').style.width = `${Math.max(3, (ev.done / ev.total) * 100)}%`;
+      } else if (ev.type === 'done') return ev;
+      else if (ev.type === 'error') throw new Error(ev.error);
+    }
+  }
+  throw new Error('Kết nối bị ngắt trước khi xử lý xong (có thể do vượt giới hạn thời gian của máy chủ).');
+}
+
+/** Chạy lần lượt các bước đã chọn; dừng ở bước lỗi (các bước trước vẫn được lưu). */
+async function runSteps(steps) {
   state.lastError = null;
-  state.lastNote = null;
-  setBusy(true, 'Đang gửi yêu cầu…');
-  $('#progressBar').style.width = '3%';
+  state.notes = [];
+  setBusy(true, 'Đang bắt đầu…');
+  let i = 0;
   try {
-    const res = await fetch(url, json('POST', body));
-    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Lỗi ${res.status}`); }
-    if (!(res.headers.get('content-type') || '').includes('ndjson')) {
-      const d = await res.json();
-      state.lastNote = d.note || null;
-      state.dirty = false; applyJob(d.job); toast(d.note ? 'Hoàn tất' : 'Đã chuẩn hoá');
-      return;
+    for (; i < steps.length; i++) {
+      const st = steps[i];
+      const prefix = steps.length > 1 ? `Bước ${i + 1}/${steps.length}: ${st.label}` : st.label;
+      $('#progressText').textContent = `${prefix}…`;
+      $('#progressBar').style.width = '3%';
+      const r = await callTask(st.url, st.body, prefix);
+      state.dirty = false;
+      state.notes.push({ step: st.label, note: r.note || 'Hoàn tất.', details: r.details });
+      applyJob(r.job);
     }
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = ''; let finished = false;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let nl;
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
-        if (!line) continue;
-        const ev = JSON.parse(line);
-        if (ev.type === 'progress') {
-          $('#progressText').textContent = ev.total > 1 ? `${ev.label} – xong ${ev.done}/${ev.total} phần` : `${ev.label}…`;
-          $('#progressBar').style.width = `${Math.max(3, (ev.done / ev.total) * 100)}%`;
-        } else if (ev.type === 'done') {
-          finished = true; state.lastNote = ev.note || null; state.dirty = false; state.busy = false; applyJob(ev.job); toast('Hoàn tất', 3000);
-        } else if (ev.type === 'error') {
-          throw new Error(ev.error);
-        }
-      }
-    }
-    if (!finished) throw new Error('Kết nối bị ngắt trước khi xử lý xong (có thể do vượt giới hạn thời gian của máy chủ).');
+    showTasks(false);
+    toast('Hoàn tất', 3000);
   } catch (e) {
-    state.lastError = e.message;
-    if (state.job) applyJob(state.job);
+    state.lastError = steps.length > 1 ? `Bước ${i + 1} (${steps[i].label}): ${e.message}` : e.message;
     toast(e.message, 5000);
   } finally {
     setBusy(false);
+    if (state.job) applyJob(state.job);
   }
 }
 

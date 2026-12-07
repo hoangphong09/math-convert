@@ -20,7 +20,7 @@
   <main id="uploadView" class="upload-view">
     <section class="hero">
       <h1>Chuyển tài liệu Toán về đúng chuẩn trình bày</h1>
-      <p>Tải lên file Word, PDF hoặc ảnh chụp đề. Hệ thống giải mã công thức MathType / Equation, sửa lỗi font (VNI, TCVN3), sắp xếp lại ký tự và định dạng toán học chuẩn LaTeX. Chỉ cần trình bày lại cho gọn? Dùng <b>🧹 Sắp xếp bố cục</b> – giữ nguyên công thức và nội dung.</p>
+      <p>Tải lên file Word, PDF hoặc ảnh chụp đề, rồi chọn việc cần làm: <b>rà soát công thức, sửa lỗi font</b> · <b>sắp xếp lại format đề bài</b> · <b>xoá watermark</b>.</p>
       <label id="drop" class="dropzone">
         <input id="fileInput" type="file" accept=".docx,.pdf,.png,.jpg,.jpeg,.webp,.md,.txt" hidden>
         <div class="drop-icon">⬆</div>
@@ -48,14 +48,7 @@
         <button class="tab" data-view="compare">So sánh bản gốc</button>
       </div>
       <div class="actions">
-        <button id="convertBtn" class="btn primary">⚡ Chuyển đổi</button>
-        <div class="dropdown">
-          <button id="layoutBtn" class="btn" title="Chỉ sắp xếp lại bố cục cho gọn gàng – không sửa công thức, không đổi nội dung">🧹 Sắp xếp bố cục ▾</button>
-          <div id="layoutMenu" class="menu hidden">
-            <a data-mode="quick"><b>Nhanh</b><br><span class="muted small">Theo quy tắc: nhãn câu, tách phương án A–D, ý a)–d), dòng trống, khoảng trắng</span></a>
-            <a data-mode="ai" id="layoutAi"><b>Kỹ hơn bằng AI</b><br><span class="muted small">AI sắp xếp thêm; phần nào làm đổi công thức/nội dung sẽ tự bị loại</span></a>
-          </div>
-        </div>
+        <button id="tasksBtn" class="btn primary" title="Chọn tính năng xử lý tài liệu">✨ Xử lý tài liệu</button>
         <div class="dropdown">
           <button id="dlBtn" class="btn">⬇ Tải xuống ▾</button>
           <div id="dlMenu" class="menu hidden">
@@ -66,6 +59,40 @@
         </div>
       </div>
     </div>
+
+    <section id="taskPanel" class="task-panel hidden">
+      <div class="task-head">
+        <div>
+          <h2>Bạn muốn làm gì với tài liệu này?</h2>
+          <div class="muted small">Chọn một hoặc nhiều tính năng. Hệ thống chạy lần lượt; mỗi bước được lưu thành một phiên bản để bạn so sánh hoặc khôi phục.</div>
+        </div>
+        <button id="taskClose" class="icon-btn" title="Thu gọn">✕</button>
+      </div>
+      <div class="task-grid">
+        <div class="task-card" data-task="formula" role="checkbox" aria-checked="false" tabindex="0">
+          <div class="task-top"><span class="task-icon">∑</span><span class="task-check"></span></div>
+          <div class="task-title">Rà soát công thức, sửa lỗi font</div>
+          <div class="task-desc">Giải mã MathType / Equation, sửa font VNI, TCVN3, ký tự lạ; chuẩn hoá công thức về LaTeX đúng chuẩn.</div>
+          <div class="task-tag" id="formulaTag">Dùng AI</div>
+        </div>
+        <div class="task-card" data-task="layout" role="checkbox" aria-checked="false" tabindex="0">
+          <div class="task-top"><span class="task-icon">☰</span><span class="task-check"></span></div>
+          <div class="task-title">Sắp xếp lại format đề bài</div>
+          <div class="task-desc">Nhãn <b>Câu 1:</b>, phương án A–D và ý a)–d) mỗi ý một dòng, tiêu đề phần, dọn khoảng trắng. Giữ nguyên công thức và nội dung.</div>
+          <label class="task-opt" id="layoutAiOpt"><input type="checkbox" id="layoutAi"> Kỹ hơn bằng AI</label>
+        </div>
+        <div class="task-card" data-task="watermark" role="checkbox" aria-checked="false" tabindex="0">
+          <div class="task-top"><span class="task-icon">⌀</span><span class="task-check"></span></div>
+          <div class="task-title">Xoá watermark</div>
+          <div class="task-desc">Xoá đầu/chân trang, link web, các dòng “nhóm…”, “tài liệu được chia sẻ…” lặp lại, số trang, logo và chữ mờ in đè.</div>
+          <div class="task-tag free">Không cần AI</div>
+        </div>
+      </div>
+      <div class="task-foot">
+        <span id="taskHint" class="muted small"></span>
+        <button id="runBtn" class="btn primary" disabled>Bắt đầu xử lý</button>
+      </div>
+    </section>
 
     <div id="progress" class="progress hidden">
       <div class="progress-label"><span class="spinner"></span><span id="progressText">Đang xử lý…</span></div>
@@ -92,12 +119,6 @@
       </div>
 
       <aside class="side">
-        <div class="card">
-          <h3>Yêu cầu sửa thêm</h3>
-          <textarea id="instruction" rows="4" placeholder="VD: Đưa 4 phương án A, B, C, D của mỗi câu lên cùng một dòng; đổi hệ phương trình sang dạng cases…"></textarea>
-          <div class="chips" id="chips"></div>
-          <button id="refineBtn" class="btn primary block">Gửi yêu cầu cho AI</button>
-        </div>
         <div class="card">
           <h3>Lịch sử phiên bản</h3>
           <ol id="versions" class="versions"></ol>

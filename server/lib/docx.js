@@ -97,6 +97,7 @@ export async function docxToMarkdown(buffer, saveMediaFile) {
   const stats = { equations: 0, mathtype: 0, omml: 0, failed: 0, images: 0, legacyFontRuns: 0, paragraphs: 0 };
   const warnings = [];
   const savedMedia = new Map();
+  const watermarkMedia = new Set(); // ảnh mờ / ảnh chìm / logo – chỉ bị xoá khi người dùng chọn "Xoá watermark"
 
   async function saveMedia(target) {
     if (!target) return null;
@@ -204,13 +205,13 @@ export async function docxToMarkdown(buffer, saveMediaFile) {
         case 'w:pict': {
           const img = c.getElementsByTagName('v:imagedata')[0];
           const rel = img && await saveMedia(rels[img.getAttribute('r:id')]);
-          if (rel) segs.push({ kind: 'image', src: rel });
+          if (rel) { segs.push({ kind: 'image', src: rel }); if (isVmlWatermark(c, img)) watermarkMedia.add(rel); }
           break;
         }
         case 'w:drawing': {
           for (const blip of Array.from(c.getElementsByTagName('a:blip'))) {
             const rel = await saveMedia(rels[blip.getAttribute('r:embed')]);
-            if (rel) segs.push({ kind: 'image', src: rel });
+            if (rel) { segs.push({ kind: 'image', src: rel }); if (isDrawingWatermark(c, blip)) watermarkMedia.add(rel); }
           }
           break;
         }
@@ -331,7 +332,25 @@ export async function docxToMarkdown(buffer, saveMediaFile) {
   await block(body, out);
   // gộp: bỏ dòng trống thừa
   const markdown = out.join('\n\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
-  return { markdown, stats, warnings };
+  return { markdown, stats, warnings, watermarkMedia: [...watermarkMedia] };
+}
+
+// Ảnh kiểu watermark trong Word: ảnh làm mờ (Washout / độ trong suốt), ảnh chìm sau chữ, hoặc tên/mô tả là watermark/logo.
+const WM_NAME = /watermark|logo|hình mờ|chữ mờ/i;
+function isDrawingWatermark(drawing, blip) {
+  const docPr = drawing.getElementsByTagName('wp:docPr')[0];
+  if (docPr && WM_NAME.test(`${docPr.getAttribute('name') || ''} ${docPr.getAttribute('descr') || ''}`)) return true;
+  const alpha = blip.getElementsByTagName('a:alphaModFix')[0];
+  if (alpha && Number(alpha.getAttribute('amt') || 100000) <= 70000) return true;
+  const lum = blip.getElementsByTagName('a:lum')[0];
+  const washout = lum && Number(lum.getAttribute('bright') || 0) > 0 && Number(lum.getAttribute('contrast') || 0) < 0;
+  const anchor = drawing.getElementsByTagName('wp:anchor')[0];
+  return Boolean(washout || (anchor?.getAttribute('behindDoc') === '1' && lum));
+}
+function isVmlWatermark(pict, img) {
+  const shape = pict.getElementsByTagName('v:shape')[0];
+  if (shape && WM_NAME.test(`${shape.getAttribute('id') || ''} ${shape.getAttribute('alt') || ''} ${shape.getAttribute('o:spid') || ''}`)) return true;
+  return Boolean(img.getAttribute('gain') || img.getAttribute('blacklevel')) || /z-index:\s*-/.test(shape?.getAttribute('style') || '');
 }
 
 // thoát dấu | nằm ngoài công thức trong ô bảng

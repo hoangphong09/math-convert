@@ -35,11 +35,7 @@ TUYỆT ĐỐI KHÔNG thay đổi nội dung toán học, số liệu, đề bà
 ${FORMAT_RULES}`;
 
 const SYSTEM_TRANSCRIBE = `Bạn là biên tập viên tài liệu Toán tiếng Việt. Hãy chép lại CHÍNH XÁC và ĐẦY ĐỦ toàn bộ nội dung tài liệu được cung cấp (PDF/ảnh) sang Markdown + LaTeX, đúng thứ tự, không bỏ sót, không giải bài, không tóm tắt. Hình vẽ/đồ thị không chép được thì ghi chú dạng *[Hình: mô tả ngắn]*.
-
-${FORMAT_RULES}`;
-
-const SYSTEM_REFINE = `Bạn là biên tập viên tài liệu Toán tiếng Việt. Bạn nhận một tài liệu Markdown + LaTeX và một yêu cầu chỉnh sửa của người dùng.
-Thực hiện đúng yêu cầu, giữ nguyên mọi phần khác. Trả về TOÀN BỘ tài liệu sau khi sửa.
+Bỏ qua watermark (chữ hoặc logo mờ in chìm, in đè, chạy chéo trang) và số trang – đó không phải nội dung. Dòng đầu trang/chân trang (nếu có) chép thành một dòng riêng, không ghép vào câu hỏi.
 
 ${FORMAT_RULES}`;
 
@@ -180,28 +176,4 @@ export async function guardedTransform(md, guard, transform, onProgress, maxChar
     return result;
   });
   return { markdown: out.join('\n\n'), rejected };
-}
-
-/** Sửa theo yêu cầu người dùng. Tài liệu dài được sửa theo từng phần. */
-export async function aiRefine(md, instruction, onProgress) {
-  if (md.length > 30000) {
-    const chunks = chunkMarkdown(md, 15000);
-    let done = 0;
-    onProgress?.(0, chunks.length);
-    const out = await pool(chunks, 4, async (chunk, i) => {
-      const { text } = await call({
-        system: SYSTEM_REFINE,
-        content: [{ type: 'text', text: `Đây là phần ${i + 1}/${chunks.length} của một tài liệu dài. Áp dụng yêu cầu cho phần này; nếu yêu cầu không liên quan tới phần này thì trả về nguyên văn.\n\n<tai_lieu>\n${chunk}\n</tai_lieu>\n\n<yeu_cau>\n${instruction}\n</yeu_cau>` }],
-      });
-      onProgress?.(++done, chunks.length);
-      return text;
-    });
-    return out.join('\n\n');
-  }
-  onProgress?.(0, 1);
-  const { text } = await call({
-    system: SYSTEM_REFINE,
-    content: [{ type: 'text', text: `<tai_lieu>\n${md}\n</tai_lieu>\n\n<yeu_cau>\n${instruction}\n</yeu_cau>\n\nTrả về toàn bộ tài liệu sau khi sửa.` }],
-  });
-  return text;
 }

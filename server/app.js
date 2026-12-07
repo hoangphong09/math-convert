@@ -11,8 +11,9 @@ import { docxToMarkdown } from './lib/docx.js';
 import { renderHtml } from './lib/markdown.js';
 import { markdownToDocx } from './lib/exportDocx.js';
 import { buildStandaloneHtml } from './lib/exportHtml.js';
-import { aiEnabled, aiNormalize, aiTranscribe, aiRefine, aiLayout, MODEL } from './lib/claude.js';
+import { aiEnabled, aiNormalize, aiTranscribe, aiLayout, MODEL } from './lib/claude.js';
 import { tidyLayout, contentGuard, mathSegments, describeStats } from './lib/layout.js';
+import { removeWatermarks, describeWatermark } from './lib/watermark.js';
 import * as store from './lib/storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -140,12 +141,12 @@ app.post('/api/jobs', upload.single('file'), wrap(async (req, res) => {
 
   if (kind === 'docx') {
     const r = await docxToMarkdown(buffer, (file, data) => store.putFile(id, `media/${file}`, data, MIME[path.extname(file).toLowerCase()]));
-    job.stats = r.stats; job.warnings = r.warnings;
+    job.stats = r.stats; job.warnings = r.warnings; job.watermarkMedia = r.watermarkMedia;
     pushVersion(job, r.markdown, 'Trích xuất tự động');
   } else if (kind === 'markdown') {
     pushVersion(job, buffer.toString('utf8'), 'Tải lên');
   } else {
-    job.warnings = ['File PDF/ảnh cần AI (Claude) để nhận dạng nội dung. Bấm "Chuyển đổi".'];
+    job.warnings = ['File PDF/ảnh cần AI (Claude) để nhận dạng nội dung – được thực hiện tự động ở bước đầu tiên khi bạn bấm "Bắt đầu xử lý".'];
     pushVersion(job, '', 'Tải lên');
   }
   await store.saveJob(job);
@@ -157,27 +158,48 @@ app.get('/api/jobs/:id', wrap(async (req, res) => {
   if (job) res.json(publicJob(job));
 }));
 
-// Chuyển đổi: AI rà soát toàn bộ (hoặc chỉ chuẩn hoá cơ bản nếu không có AI)
+// Rà soát công thức, sửa lỗi font: AI rà soát bản hiện tại (hoặc chỉ chuẩn hoá cơ bản nếu không có AI).
+// PDF/ảnh chưa có nội dung: AI nhận dạng từ file gốc. Chạy trên bản hiện tại để nối tiếp được các bước khác
+// (xoá watermark, sắp xếp bố cục).
 app.post('/api/jobs/:id/convert', wrap(async (req, res) => {
   const job = await requireJob(req, res);
   if (!job) return;
   const useAI = req.body?.useAI !== false;
+  const md = current(job);
+  const transcribe = (job.kind === 'pdf' || job.kind === 'image') && !md.trim();
 
   if (!aiEnabled() || !useAI) {
-    if (job.kind === 'pdf' || job.kind === 'image') return res.status(400).json({ error: 'PDF/ảnh cần cấu hình ANTHROPIC_API_KEY để nhận dạng.' });
-    pushVersion(job, basicClean(job.versions[0].markdown), 'Chuẩn hoá cơ bản (không AI)');
+    if (transcribe) return res.status(400).json({ error: 'PDF/ảnh cần cấu hình ANTHROPIC_API_KEY để nhận dạng nội dung.' });
+    pushVersion(job, basicClean(md), 'Chuẩn hoá cơ bản (không AI)');
     await store.saveJob(job);
-    return res.json({ type: 'done', job: publicJob(job) });
+    return res.json({ type: 'done', job: publicJob(job), note: 'Đã chuẩn hoá cơ bản (công thức MathType/Equation và font VNI/TCVN3 đã được giải mã khi tải lên). Cần ANTHROPIC_API_KEY để AI rà soát toàn bộ.' });
   }
 
-  await streamTask(res, job, 'AI rà soát tài liệu', async (progress) => {
-    if (job.kind === 'pdf' || job.kind === 'image') {
+  await streamTask(res, job, transcribe ? 'AI nhận dạng PDF/ảnh' : 'AI rà soát công thức, sửa lỗi font', async (progress) => {
+    if (transcribe) {
       const f = await store.getFile(job.id, `original${job.ext}`);
       if (!f) throw new Error('Không tìm thấy file gốc');
       if (job.kind === 'pdf') return aiTranscribe(await splitPdf(f.buffer), progress);
       return aiTranscribe([{ kind: 'image', mediaType: MIME[job.ext], data: f.buffer.toString('base64') }], progress);
     }
-    return aiNormalize(basicClean(job.versions[0].markdown), progress);
+    return aiNormalize(basicClean(md), progress);
+  });
+}));
+
+// Xoá watermark (theo quy tắc, không cần AI): đầu/chân trang lặp lại, link web, quảng cáo nhóm/tài liệu, số trang, logo.
+app.post('/api/jobs/:id/watermark', wrap(async (req, res) => {
+  const job = await requireJob(req, res);
+  if (!job) return;
+  const md = current(job);
+  if (!md.trim()) return res.status(400).json({ error: 'Tài liệu chưa có nội dung văn bản. Với PDF/ảnh, cần nhận dạng nội dung trước.' });
+  const r = removeWatermarks(md, { suspectImages: job.watermarkMedia || [] });
+  if (!r.removed.length) return res.json({ type: 'done', job: publicJob(job), note: 'Không tìm thấy watermark nào cần xoá.' });
+  pushVersion(job, r.markdown, 'Xoá watermark');
+  await store.saveJob(job);
+  res.json({
+    type: 'done', job: publicJob(job),
+    note: `Đã xoá ${describeWatermark(r.stats)}. Công thức giữ nguyên. Nếu xoá nhầm, khôi phục ở “Lịch sử phiên bản”.`,
+    details: r.removed.slice(0, 60).map((x) => `${x.reason}: ${x.text}`),
   });
 }));
 
@@ -187,7 +209,7 @@ app.post('/api/jobs/:id/layout', wrap(async (req, res) => {
   const job = await requireJob(req, res);
   if (!job) return;
   const md = current(job);
-  if (!md.trim()) return res.status(400).json({ error: 'Tài liệu chưa có nội dung văn bản. Với PDF/ảnh, hãy bấm “Chuyển đổi” trước.' });
+  if (!md.trim()) return res.status(400).json({ error: 'Tài liệu chưa có nội dung văn bản. Với PDF/ảnh, cần nhận dạng nội dung trước.' });
   const useAI = req.body?.useAI === true;
   if (useAI && !aiEnabled()) return res.status(400).json({ error: 'Cần cấu hình ANTHROPIC_API_KEY để sắp xếp bằng AI. Bạn vẫn dùng được chế độ “Nhanh”.' });
 
@@ -210,17 +232,6 @@ app.post('/api/jobs/:id/layout', wrap(async (req, res) => {
     }
     return { markdown: final.markdown, note };
   });
-}));
-
-// Yêu cầu sửa thêm bằng AI
-app.post('/api/jobs/:id/refine', wrap(async (req, res) => {
-  const job = await requireJob(req, res);
-  if (!job) return;
-  const instruction = String(req.body?.instruction || '').trim();
-  if (!instruction) return res.status(400).json({ error: 'Hãy nhập yêu cầu sửa' });
-  if (!aiEnabled()) return res.status(400).json({ error: 'Cần cấu hình ANTHROPIC_API_KEY để dùng tính năng sửa bằng AI. Bạn vẫn có thể sửa trực tiếp ở ô Markdown.' });
-  const md = current(job);
-  await streamTask(res, job, `Sửa: ${instruction.slice(0, 60)}`, (progress) => aiRefine(md, instruction, progress));
 }));
 
 // Lưu chỉnh sửa thủ công

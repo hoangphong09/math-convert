@@ -8,7 +8,8 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test:math": "node scripts/math/audit.mjs",
-    "test:layout": "node scripts/layout/test.mjs"
+    "test:layout": "node scripts/layout/test.mjs",
+    "test:watermark": "node scripts/watermark/test.mjs"
   },
   "keywords": [],
   "type": "module",
