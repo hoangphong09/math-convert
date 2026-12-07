@@ -11,7 +11,8 @@ import { docxToMarkdown } from './lib/docx.js';
 import { renderHtml } from './lib/markdown.js';
 import { markdownToDocx } from './lib/exportDocx.js';
 import { buildStandaloneHtml } from './lib/exportHtml.js';
-import { aiEnabled, aiNormalize, aiTranscribe, aiRefine, MODEL } from './lib/claude.js';
+import { aiEnabled, aiNormalize, aiTranscribe, aiRefine, aiLayout, MODEL } from './lib/claude.js';
+import { tidyLayout, contentGuard, mathSegments, describeStats } from './lib/layout.js';
 import * as store from './lib/storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -82,10 +83,11 @@ async function streamTask(res, job, label, fn) {
   send({ type: 'progress', label, done: 0, total: 1 });
   const ping = setInterval(() => send({ type: 'ping' }), 10000);
   try {
-    const md = await fn((done, total) => send({ type: 'progress', label, done, total }));
-    pushVersion(job, md, label);
+    const r = await fn((done, total) => send({ type: 'progress', label, done, total }));
+    const { markdown, note } = typeof r === 'string' ? { markdown: r } : r;
+    pushVersion(job, markdown, label);
     await store.saveJob(job);
-    send({ type: 'done', job: publicJob(job) });
+    send({ type: 'done', job: publicJob(job), note });
   } catch (e) {
     console.error(`[${job.id}]`, e);
     send({ type: 'error', error: e?.message || String(e) });
@@ -176,6 +178,37 @@ app.post('/api/jobs/:id/convert', wrap(async (req, res) => {
       return aiTranscribe([{ kind: 'image', mediaType: MIME[job.ext], data: f.buffer.toString('base64') }], progress);
     }
     return aiNormalize(basicClean(job.versions[0].markdown), progress);
+  });
+}));
+
+// Chỉ sắp xếp bố cục (không sửa công thức / nội dung). useAI=false: theo quy tắc, nhanh, không tốn phí.
+// useAI=true: AI sắp xếp thêm; phần nào AI làm thay đổi công thức hay chữ thì giữ bản theo quy tắc.
+app.post('/api/jobs/:id/layout', wrap(async (req, res) => {
+  const job = await requireJob(req, res);
+  if (!job) return;
+  const md = current(job);
+  if (!md.trim()) return res.status(400).json({ error: 'Tài liệu chưa có nội dung văn bản. Với PDF/ảnh, hãy bấm “Chuyển đổi” trước.' });
+  const useAI = req.body?.useAI === true;
+  if (useAI && !aiEnabled()) return res.status(400).json({ error: 'Cần cấu hình ANTHROPIC_API_KEY để sắp xếp bằng AI. Bạn vẫn dùng được chế độ “Nhanh”.' });
+
+  const base = tidyLayout(md);
+  const formulas = mathSegments(md).length;
+  if (!useAI) {
+    pushVersion(job, base.markdown, 'Sắp xếp bố cục (nhanh)');
+    await store.saveJob(job);
+    return res.json({ type: 'done', job: publicJob(job), note: `Đã sắp xếp: ${describeStats(base.stats)}. Giữ nguyên ${formulas} công thức và toàn bộ nội dung chữ.` });
+  }
+  await streamTask(res, job, 'AI sắp xếp bố cục', async (progress) => {
+    const ai = await aiLayout(base.markdown, contentGuard, progress);
+    const final = tidyLayout(ai.markdown); // thống nhất định dạng lần cuối (cũng được kiểm tra nội dung)
+    const why = contentGuard(md, final.markdown);
+    if (why) throw new Error(`Huỷ để bảo toàn nội dung: ${why}`);
+    let note = `Đã sắp xếp bố cục bằng AI. Giữ nguyên ${formulas} công thức và toàn bộ nội dung chữ.`;
+    if (ai.rejected.length) {
+      console.warn(`[${job.id}] AI sắp xếp bố cục: bỏ ${ai.rejected.length} phần`, JSON.stringify(ai.rejected));
+      note += ` ${ai.rejected.length} phần AI làm thay đổi nội dung nên được giữ theo bản sắp xếp nhanh.`;
+    }
+    return { markdown: final.markdown, note };
   });
 }));
 

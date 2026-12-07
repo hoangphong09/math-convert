@@ -152,6 +152,7 @@ function applyJob(job) {
 
   const alerts = [];
   if (state.lastError) alerts.push(`<div class="alert error">Lỗi: ${escapeHtml(state.lastError)}</div>`);
+  if (state.lastNote) alerts.push(`<div class="alert info">${escapeHtml(state.lastNote)}</div>`);
   if (!state.config.aiEnabled && job.versions.length <= 1) alerts.push('<div class="alert info">AI chưa được bật: “Chuyển đổi” sẽ chỉ chuẩn hoá cơ bản (công thức MathType/Equation và font VNI/TCVN3 vẫn được giải mã). Để AI rà soát toàn bộ văn bản, thêm <code>ANTHROPIC_API_KEY</code> vào file <code>.env</code>.</div>');
   $('#alerts').innerHTML = alerts.join('');
 }
@@ -186,6 +187,16 @@ function bindWork() {
     runTask(`/api/jobs/${state.job.id}/convert`, { useAI: true });
   });
 
+  $('#layoutBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#layoutMenu').classList.toggle('hidden'); $('#dlMenu').classList.add('hidden'); });
+  document.addEventListener('click', () => $('#layoutMenu').classList.add('hidden'));
+  $('#layoutMenu').addEventListener('click', async (e) => {
+    const mode = e.target.closest('[data-mode]')?.dataset.mode; if (!mode) return;
+    if (mode === 'ai' && !state.config.aiEnabled) return toast('Cần cấu hình ANTHROPIC_API_KEY để sắp xếp bằng AI. Hãy dùng chế độ “Nhanh”.', 4000);
+    if (state.dirty) await saveEdits();
+    track('layout', { mode, file_kind: state.job.kind });
+    runTask(`/api/jobs/${state.job.id}/layout`, { useAI: mode === 'ai' });
+  });
+
   $('#refineBtn').addEventListener('click', async () => {
     const instruction = $('#instruction').value.trim();
     if (!instruction) return toast('Hãy nhập yêu cầu sửa');
@@ -211,7 +222,7 @@ function bindWork() {
   $('#saveBtn').addEventListener('click', saveEdits);
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 's' && state.dirty) { e.preventDefault(); saveEdits(); } });
 
-  $('#dlBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#dlMenu').classList.toggle('hidden'); });
+  $('#dlBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#dlMenu').classList.toggle('hidden'); $('#layoutMenu').classList.add('hidden'); });
   document.addEventListener('click', () => $('#dlMenu').classList.add('hidden'));
   $('#dlMenu').addEventListener('click', async (e) => {
     const fmt = e.target.dataset.fmt; if (!fmt) return;
@@ -236,13 +247,14 @@ function setBusy(busy, text) {
   state.busy = busy;
   $('#progress').classList.toggle('hidden', !busy);
   if (text) $('#progressText').textContent = text;
-  ['#convertBtn', '#refineBtn'].forEach((sel) => { $(sel).disabled = busy; });
+  ['#convertBtn', '#refineBtn', '#layoutBtn'].forEach((sel) => { $(sel).disabled = busy; });
   $('#saveBtn').disabled = busy || !state.dirty;
   $('#editor').readOnly = busy;
 }
 
 async function runTask(url, body) {
   state.lastError = null;
+  state.lastNote = null;
   setBusy(true, 'Đang gửi yêu cầu…');
   $('#progressBar').style.width = '3%';
   try {
@@ -250,7 +262,8 @@ async function runTask(url, body) {
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Lỗi ${res.status}`); }
     if (!(res.headers.get('content-type') || '').includes('ndjson')) {
       const d = await res.json();
-      state.dirty = false; applyJob(d.job); toast('Đã chuẩn hoá');
+      state.lastNote = d.note || null;
+      state.dirty = false; applyJob(d.job); toast(d.note ? 'Hoàn tất' : 'Đã chuẩn hoá');
       return;
     }
     const reader = res.body.getReader();
@@ -269,7 +282,7 @@ async function runTask(url, body) {
           $('#progressText').textContent = ev.total > 1 ? `${ev.label} – xong ${ev.done}/${ev.total} phần` : `${ev.label}…`;
           $('#progressBar').style.width = `${Math.max(3, (ev.done / ev.total) * 100)}%`;
         } else if (ev.type === 'done') {
-          finished = true; state.dirty = false; state.busy = false; applyJob(ev.job); toast('Hoàn tất', 3000);
+          finished = true; state.lastNote = ev.note || null; state.dirty = false; state.busy = false; applyJob(ev.job); toast('Hoàn tất', 3000);
         } else if (ev.type === 'error') {
           throw new Error(ev.error);
         }

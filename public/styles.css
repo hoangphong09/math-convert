@@ -55,6 +55,8 @@ body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;backgrou
 .menu{position:absolute;right:0;top:calc(100% + 4px);background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);min-width:250px;z-index:10;overflow:hidden}
 .menu a{display:block;padding:9px 14px;cursor:pointer}
 .menu a:hover{background:var(--accent-soft)}
+#layoutMenu{min-width:320px}
+#layoutMenu a{white-space:normal;line-height:1.35}
 
 .progress{padding:8px 20px;background:#f7f9ff;border-bottom:1px solid var(--line)}
 .progress-label{display:flex;gap:8px;align-items:center;font-size:13px}

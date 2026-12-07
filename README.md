@@ -30,8 +30,9 @@ Ghi chú khi chạy trên Vercel:
    - Font cũ VNI / TCVN3 (cả trong công thức) → Unicode (`legacyFonts.js`); ký tự font Symbol → ký hiệu toán
    - Tiêu đề, danh sách đánh số, bảng, hình ảnh
 2. **Chuyển đổi bằng AI (Claude)** – `server/lib/claude.js`: rà soát toàn bộ văn bản theo từng phần, sửa chữ lỗi font còn sót, đưa mọi biểu thức về LaTeX, sắp xếp lại câu hỏi/phương án. PDF và ảnh được Claude đọc trực tiếp.
-3. **Xem trước** (KaTeX), **sửa thủ công** (ô Markdown), **sửa bằng AI** (nhập yêu cầu), **lịch sử phiên bản**.
-4. **Tải xuống**: Word `.docx` (công thức Equation gốc, sửa được trong Word), HTML (in ra PDF), Markdown.
+3. **Sắp xếp bố cục** – `server/lib/layout.js`: khi chỉ cần trình bày lại cho gọn (không sửa công thức). Chuẩn hoá nhãn **Câu 1:** / **Dạng 4.** / **Lời giải:**, tách phương án A–D và ý a)–d) mỗi ý một dòng, tiêu đề PHẦN/I. II., gộp in đậm vụn, nối đoạn bị ngắt giữa câu, dọn khoảng trắng và dòng trống. Hai chế độ: *Nhanh* (theo quy tắc, không cần AI) và *Kỹ hơn bằng AI*. Mọi công thức được khoá lại trước khi xử lý; sau cùng kiểm tra công thức giống hệt và chữ/số giữ nguyên – phần AI làm thay đổi nội dung tự bị loại.
+4. **Xem trước** (KaTeX), **sửa thủ công** (ô Markdown), **sửa bằng AI** (nhập yêu cầu), **lịch sử phiên bản**.
+5. **Tải xuống**: Word `.docx` (công thức Equation gốc, sửa được trong Word), HTML (in ra PDF), Markdown.
 
 ## Kiểm tra công thức xuất Word
 
@@ -48,6 +49,7 @@ Rà soát bước LaTeX → MathML (KaTeX) → OMML (`server/lib/mml2omml.js`) t
 | POST | `/api/jobs` (multipart `file`) | Tải lên + trích xuất |
 | GET | `/api/jobs/:id` | Trạng thái, markdown, html |
 | POST | `/api/jobs/:id/convert` | Chuyển đổi (AI nếu có key) |
+| POST | `/api/jobs/:id/layout` `{useAI}` | Chỉ sắp xếp bố cục (giữ nguyên công thức, nội dung) |
 | POST | `/api/jobs/:id/refine` `{instruction}` | Sửa theo yêu cầu |
 | PUT | `/api/jobs/:id/markdown` `{markdown}` | Lưu sửa thủ công |
 | POST | `/api/jobs/:id/restore/:index` | Khôi phục phiên bản |

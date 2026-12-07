@@ -43,6 +43,23 @@ Thực hiện đúng yêu cầu, giữ nguyên mọi phần khác. Trả về TO
 
 ${FORMAT_RULES}`;
 
+const SYSTEM_LAYOUT = `Bạn là biên tập viên trình bày tài liệu Toán tiếng Việt. Bạn nhận một đoạn tài liệu Markdown + LaTeX.
+Nhiệm vụ DUY NHẤT: sắp xếp lại BỐ CỤC cho gọn gàng, nhất quán như một đề toán in ấn chuyên nghiệp.
+
+ĐƯỢC PHÉP:
+- Đổi xuống dòng, dòng trống, thứ tự dòng trong cùng một câu hỏi khi bị đảo lộn rõ ràng do trích xuất.
+- Đặt tiêu đề phần lớn bằng "## ", mục con "### "; in đậm nhãn **Câu 1:**, **Ví dụ 2.**, **Dạng 4.**, **Lời giải:**…
+- Mỗi phương án A., B., C., D. và mỗi ý a), b), c), d) một dòng riêng, cách nhau một dòng trống.
+- Nối đoạn văn bị ngắt giữa câu; bỏ khoảng trắng, dòng trống, in đậm/nghiêng vụn vặt; thống nhất gạch đầu dòng "- ".
+
+TUYỆT ĐỐI KHÔNG:
+- Sửa, thêm, bớt hay viết lại BẤT KỲ công thức nào: mọi đoạn $...$ và $$...$$ phải được chép lại y nguyên từng ký tự, đúng thứ tự.
+- Đưa chữ thường vào công thức hoặc lấy chữ ra khỏi công thức (không bọc thêm $...$).
+- Sửa chính tả, đổi từ ngữ, dịch, tóm tắt, giải bài, thêm/bớt câu hỏi, đổi số liệu.
+- Đổi thứ tự các câu hỏi hay các phần.
+Giữ nguyên ảnh ![](media/...) đúng vị trí, giữ nguyên bảng Markdown, giữ nguyên đánh dấu [[CÔNG THỨC LỖI #n]].
+Chỉ trả về Markdown của đoạn tài liệu, không lời dẫn, không giải thích, không bọc trong \`\`\`.`;
+
 function extractText(msg) {
   if (msg.stop_reason === 'refusal') throw new Error('Claude từ chối xử lý đoạn này.');
   const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
@@ -129,6 +146,40 @@ export async function aiTranscribe(parts, onProgress) {
     return text;
   });
   return out.join('\n\n');
+}
+
+/**
+ * Sắp xếp bố cục bằng AI, có bảo vệ nội dung: mỗi phần AI trả về phải giữ nguyên từng công thức và toàn bộ chữ/số
+ * (guard(trước, sau) trả về null); phần nào không đạt thì giữ nguyên bản đầu vào của phần đó.
+ * Trả về { markdown, rejected: [{ part, reason }] }.
+ */
+export function aiLayout(md, guard, onProgress) {
+  return guardedTransform(md, guard, async (chunk, i, n) => (await call({
+    system: SYSTEM_LAYOUT,
+    content: [{ type: 'text', text: `Đây là phần ${i + 1}/${n} của tài liệu. Hãy sắp xếp lại bố cục phần này:\n\n<tai_lieu>\n${chunk}\n</tai_lieu>` }],
+  })).text, onProgress);
+}
+
+/** Chia tài liệu, biến đổi từng phần bằng transform (song song), chỉ nhận phần qua được guard. Tách riêng để kiểm thử. */
+export async function guardedTransform(md, guard, transform, onProgress, maxChars = 10000) {
+  const chunks = chunkMarkdown(md, maxChars);
+  const rejected = [];
+  let done = 0;
+  onProgress?.(0, chunks.length);
+  const out = await pool(chunks, 4, async (chunk, i) => {
+    let result = chunk;
+    try {
+      const text = await transform(chunk, i, chunks.length);
+      const why = guard(chunk, text);
+      if (why) rejected.push({ part: i + 1, reason: why });
+      else result = text;
+    } catch (e) {
+      rejected.push({ part: i + 1, reason: e.message });
+    }
+    onProgress?.(++done, chunks.length);
+    return result;
+  });
+  return { markdown: out.join('\n\n'), rejected };
 }
 
 /** Sửa theo yêu cầu người dùng. Tài liệu dài được sửa theo từng phần. */

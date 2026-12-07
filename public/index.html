@@ -20,7 +20,7 @@
   <main id="uploadView" class="upload-view">
     <section class="hero">
       <h1>Chuyển tài liệu Toán về đúng chuẩn trình bày</h1>
-      <p>Tải lên file Word, PDF hoặc ảnh chụp đề. Hệ thống giải mã công thức MathType / Equation, sửa lỗi font (VNI, TCVN3), sắp xếp lại ký tự và định dạng toán học chuẩn LaTeX.</p>
+      <p>Tải lên file Word, PDF hoặc ảnh chụp đề. Hệ thống giải mã công thức MathType / Equation, sửa lỗi font (VNI, TCVN3), sắp xếp lại ký tự và định dạng toán học chuẩn LaTeX. Chỉ cần trình bày lại cho gọn? Dùng <b>🧹 Sắp xếp bố cục</b> – giữ nguyên công thức và nội dung.</p>
       <label id="drop" class="dropzone">
         <input id="fileInput" type="file" accept=".docx,.pdf,.png,.jpg,.jpeg,.webp,.md,.txt" hidden>
         <div class="drop-icon">⬆</div>
@@ -49,6 +49,13 @@
       </div>
       <div class="actions">
         <button id="convertBtn" class="btn primary">⚡ Chuyển đổi</button>
+        <div class="dropdown">
+          <button id="layoutBtn" class="btn" title="Chỉ sắp xếp lại bố cục cho gọn gàng – không sửa công thức, không đổi nội dung">🧹 Sắp xếp bố cục ▾</button>
+          <div id="layoutMenu" class="menu hidden">
+            <a data-mode="quick"><b>Nhanh</b><br><span class="muted small">Theo quy tắc: nhãn câu, tách phương án A–D, ý a)–d), dòng trống, khoảng trắng</span></a>
+            <a data-mode="ai" id="layoutAi"><b>Kỹ hơn bằng AI</b><br><span class="muted small">AI sắp xếp thêm; phần nào làm đổi công thức/nội dung sẽ tự bị loại</span></a>
+          </div>
+        </div>
         <div class="dropdown">
           <button id="dlBtn" class="btn">⬇ Tải xuống ▾</button>
           <div id="dlMenu" class="menu hidden">
